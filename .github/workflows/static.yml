@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 22
       - name: Pasang kebutuhan proyek
-        run: npm install
+        run: npm install --legacy-peer-deps
       - name: Rakit website
         run: npm install --legacy-peer-deps
       - name: Siapkan hasil rakitan
