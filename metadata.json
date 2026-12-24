@@ -1,0 +1,6 @@
+{
+  "name": "Tenda Berbagi Kasih",
+  "description": "Al-Qur'an digital lengkap 30 juz dengan teks Arab, transliterasi Latin, terjemahan Bahasa Indonesia, serta tafsir per ayat resmi Kemenag RI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

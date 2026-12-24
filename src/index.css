@@ -1,0 +1,219 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "SurahNames";
+  src: url("/fonts/sura_names.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-arabic: "Amiri", "Traditional Arabic", serif;
+    --font-surah-name: "SurahNames", sans-serif;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.font-surah-name {
+  font-family: var(--font-surah-name);
+  font-feature-settings: "liga" 1, "clig" 1, "calt" 1;
+  font-variant-ligatures: common-ligatures contextual;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-select-ayat {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Base solid canvas (zero repaint on scroll) */
+.ios-canvas-bg {
+  background-color: #EFE8DC;
+}
+
+.dark .ios-canvas-bg {
+  background-color: #0D100E;
+}
+
+/* Single GPU-composited embossed leather arabesque backdrop layer (subtle veil) */
+.ios-ambient-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: #EAE0CF;
+  background-image:
+    linear-gradient(
+      180deg,
+      rgba(239, 232, 220, 0.78) 0%,
+      rgba(233, 224, 208, 0.74) 100%
+    ),
+    url("/src/assets/images/leather_pattern_light_1797669641024.jpg");
+  background-repeat: no-repeat, no-repeat;
+  background-size: cover, cover;
+  background-position: center, center;
+  transform: translateZ(0);
+}
+
+.dark .ios-ambient-layer {
+  background-color: #0B100E;
+  background-image:
+    linear-gradient(
+      180deg,
+      rgba(10, 15, 13, 0.68) 0%,
+      rgba(8, 12, 10, 0.74) 100%
+    ),
+    url("/src/assets/images/leather_pattern_dark_1797669640177.jpg");
+  background-repeat: no-repeat, no-repeat;
+  background-size: cover, cover;
+  background-position: center, center;
+}
+
+/* Keep the reading view calm and distraction-free behind flat Quranic verses */
+.ios-ambient-reader {
+  background-color: #EFE8DC;
+  background-image:
+    radial-gradient(at 14% 8%, rgba(252, 248, 240, 0.92) 0px, transparent 52%),
+    radial-gradient(at 86% 14%, rgba(214, 198, 173, 0.42) 0px, transparent 48%),
+    radial-gradient(at 52% 88%, rgba(226, 213, 192, 0.5) 0px, transparent 55%);
+  background-repeat: no-repeat;
+  background-size: auto;
+}
+
+.dark .ios-ambient-reader {
+  background-color: #0D100E;
+  background-image:
+    radial-gradient(at 15% 10%, rgba(16, 185, 129, 0.09) 0px, transparent 50%),
+    radial-gradient(at 85% 18%, rgba(52, 211, 153, 0.06) 0px, transparent 46%),
+    radial-gradient(at 50% 90%, rgba(22, 34, 26, 0.72) 0px, transparent 58%);
+  background-repeat: no-repeat;
+  background-size: auto;
+}
+
+/* iPhone-style translucent frosted glass cards */
+.ios-glass {
+  background-color: rgba(252, 248, 241, 0.54);
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 253, 249, 0.46) 0%,
+    rgba(244, 237, 224, 0.16) 100%
+  );
+  backdrop-filter: blur(10px) saturate(145%);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  border: 1px solid rgba(190, 173, 146, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 6px 18px -10px rgba(72, 50, 28, 0.18);
+}
+
+.dark .ios-glass {
+  background-color: rgba(19, 25, 21, 0.56);
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.015) 100%
+  );
+  backdrop-filter: blur(10px) saturate(145%);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 8px 20px -12px rgba(0, 0, 0, 0.58);
+}
+
+/* Real frosted backdrop-blur for floating chrome & overlays */
+.ios-glass-bar {
+  background-color: rgba(247, 241, 231, 0.68);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border-color: rgba(190, 175, 150, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 248, 0.8),
+    0 8px 24px -12px rgba(72, 50, 28, 0.16);
+}
+
+.dark .ios-glass-bar {
+  background-color: rgba(15, 20, 17, 0.68);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 26px -12px rgba(0, 0, 0, 0.62);
+}
+
+/* Inset frosted surface (no nested blur pass inside glass cards) */
+.ios-glass-inset {
+  background-color: rgba(235, 226, 210, 0.58);
+  border: 1px solid rgba(186, 170, 144, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 245, 0.45);
+}
+
+.dark .ios-glass-inset {
+  background-color: rgba(12, 16, 14, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.ios-glass-interactive {
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (hover: hover) {
+  .ios-glass-interactive:hover {
+    background-color: rgba(253, 250, 245, 0.72);
+    border-color: rgba(107, 68, 35, 0.5);
+  }
+
+  .dark .ios-glass-interactive:hover {
+    background-color: rgba(28, 37, 31, 0.72);
+    border-color: rgba(52, 211, 153, 0.4);
+  }
+}
+
+.ios-glass-interactive:active {
+  transform: scale(0.985);
+}
+
+.cv-card {
+  contain: layout style;
+}
