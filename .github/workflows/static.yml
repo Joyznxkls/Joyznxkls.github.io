@@ -27,7 +27,7 @@ jobs:
       - name: Pasang kebutuhan proyek
         run: npm install
       - name: Rakit website
-        run: npm run build
+        run: npm install --legacy-peer-deps
       - name: Siapkan hasil rakitan
         uses: actions/upload-pages-artifact@v3
         with:
