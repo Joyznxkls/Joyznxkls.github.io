@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   QARI_OPTIONS,
+  type AudioPlaybackRate,
   type QariCode,
   type ReadingPreferences,
   type TafsirType,
@@ -343,6 +344,50 @@ export function SettingsView({
               ))}
             </select>
           </div>
+
+          <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+            <span className="text-sm sm:text-base font-medium text-[#1C1917] dark:text-[#EFECE6]">
+              Kecepatan Audio Murottal
+            </span>
+
+            <div
+              role="group"
+              aria-label="Kecepatan audio murottal"
+              className="inline-flex items-center p-1 ios-glass-inset rounded-xl shrink-0"
+            >
+              {(
+                [
+                  { value: 0.8, label: '0,8×' },
+                  { value: 1, label: '1× Normal' },
+                  { value: 1.5, label: '1,5×' },
+                ] as const satisfies readonly { value: AudioPlaybackRate; label: string }[]
+              ).map((option) => {
+                const active = prefs.audioPlaybackRate === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onUpdatePrefs({ audioPlaybackRate: option.value })}
+                    className={`px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg tabular-nums transition-all whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#F8F4EC] dark:bg-white/15 text-[#1C1917] dark:text-[#EFECE6] shadow-xs'
+                        : 'text-[#575047] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <SettingSwitchRow
+            id="settings-audio-auto-advance"
+            label="Lanjut Ayat Otomatis"
+            checked={prefs.audioAutoAdvance}
+            onChange={() => onUpdatePrefs({ audioAutoAdvance: !prefs.audioAutoAdvance })}
+          />
 
           <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
             <span className="text-sm sm:text-base font-medium text-[#1C1917] dark:text-[#EFECE6]">

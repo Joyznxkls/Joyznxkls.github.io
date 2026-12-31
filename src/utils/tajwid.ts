@@ -252,6 +252,7 @@ export function parseTajwidSegments(text: string): TajwidSegment[] {
         } else if (IKHFA_LETTERS.has(nextBase)) {
           clusterRules[i] = 'ikhfa';
           markSilentCarriers('ikhfa', next.index);
+          clusterRules[next.index] = 'ikhfa';
           continue;
         }
       }
@@ -260,14 +261,24 @@ export function parseTajwidSegments(text: string): TajwidSegment[] {
     // 3. Mim Mati (Ikhfa Syafawi & Idgham Mimi)
     if (curr.base === 'م' && hasSukun && !hasShadda) {
       const next = findNextPronouncedCluster(clusters, i, false);
+      const markSilentCarriers = (rule: TajwidRuleId, untilIndex: number) => {
+        for (let k = i + 1; k < untilIndex; k++) {
+          if (!clusters[k].isSpace && !clusters[k].isWordBreaker) {
+            clusterRules[k] = rule;
+          }
+        }
+      };
+
       if (next) {
         if (next.cluster.base === 'ب') {
           clusterRules[i] = 'ikhfa';
+          markSilentCarriers('ikhfa', next.index);
           clusterRules[next.index] = 'ikhfa';
           continue;
         }
         if (next.cluster.base === 'م') {
           clusterRules[i] = 'idgham_bighunnah';
+          markSilentCarriers('idgham_bighunnah', next.index);
           clusterRules[next.index] = 'idgham_bighunnah';
           continue;
         }

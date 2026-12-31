@@ -84,6 +84,8 @@ export interface LastReadState {
 
 export type TafsirType = 'wajiz' | 'tahlili';
 
+export type AudioPlaybackRate = 0.8 | 1 | 1.5;
+
 export interface ReadingPreferences {
   showLatin: boolean;
   showTranslation: boolean;
@@ -92,5 +94,7 @@ export interface ReadingPreferences {
   tafsirType: TafsirType;
   arabicFontSize: number;
   qari: QariCode;
+  audioPlaybackRate: AudioPlaybackRate;
+  audioAutoAdvance: boolean;
   theme: 'light' | 'dark';
 }

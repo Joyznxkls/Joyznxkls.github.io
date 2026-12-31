@@ -1,4 +1,9 @@
-import type { BookmarkItem, LastReadState, ReadingPreferences } from '../types/quran';
+import type {
+  AudioPlaybackRate,
+  BookmarkItem,
+  LastReadState,
+  ReadingPreferences,
+} from '../types/quran';
 
 const BOOKMARKS_KEY = 'mushaf_albayan_bookmarks_v1';
 const LAST_READ_KEY = 'mushaf_albayan_last_read_v1';
@@ -13,8 +18,16 @@ export const DEFAULT_PREFS: ReadingPreferences = {
   tafsirType: 'wajiz',
   arabicFontSize: 26,
   qari: '05',
+  audioPlaybackRate: 1,
+  audioAutoAdvance: true,
   theme: 'light',
 };
+
+function normalizePlaybackRate(value: unknown): AudioPlaybackRate {
+  if (value === 0.8 || value === 0.5) return 0.8;
+  if (value === 1.5) return 1.5;
+  return 1;
+}
 
 export function loadPreferences(): ReadingPreferences {
   try {
@@ -53,6 +66,11 @@ export function loadPreferences(): ReadingPreferences {
           ? parsed.arabicFontSize
           : DEFAULT_PREFS.arabicFontSize,
       qari: parsed.qari ?? DEFAULT_PREFS.qari,
+      audioPlaybackRate: normalizePlaybackRate(parsed.audioPlaybackRate),
+      audioAutoAdvance:
+        typeof parsed.audioAutoAdvance === 'boolean'
+          ? parsed.audioAutoAdvance
+          : DEFAULT_PREFS.audioAutoAdvance,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
     };
   } catch {

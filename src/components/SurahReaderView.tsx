@@ -9,9 +9,9 @@ import {
   ChevronUp,
   Copy,
   MoreVertical,
-  Pause,
   Play,
   RotateCcw,
+  X,
 } from 'lucide-react';
 import {
   cleanDescriptionParagraphs,
@@ -80,28 +80,61 @@ export const SurahReaderView = memo(function SurahReaderView({
   const [ayatTafsirTab, setAyatTafsirTab] = useState<Record<number, TafsirType>>({});
   const [copiedAyat, setCopiedAyat] = useState<number | null>(null);
   const [openMenuAyat, setOpenMenuAyat] = useState<number | null>(null);
+  const [switcherVisible, setSwitcherVisible] = useState(true);
 
   const ayatRefs = useRef<Record<number, HTMLElement | null>>({});
+  const lastScrollYRef = useRef(0);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const programmaticScrollUntilRef = useRef(0);
 
+  // Escape closes bottom sheet & lock background scroll when bottom sheet is open
   useEffect(() => {
     if (openMenuAyat === null) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && target.closest('[data-ayat-menu]')) return;
-      setOpenMenuAyat(null);
-    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpenMenuAyat(null);
       }
     };
-    document.addEventListener('mousedown', handlePointerDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [openMenuAyat]);
+
+  // Hide sticky surah switcher on scroll down, show on scroll up
+  useEffect(() => {
+    lastScrollYRef.current = window.scrollY;
+    setSwitcherVisible(true);
+    let ticking = false;
+
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const currentY = window.scrollY;
+        const delta = currentY - lastScrollYRef.current;
+
+        if (Date.now() < programmaticScrollUntilRef.current) {
+          setSwitcherVisible(true);
+        } else if (currentY < 56) {
+          setSwitcherVisible(true);
+        } else if (delta > 8) {
+          setSwitcherVisible(false);
+        } else if (delta < -8) {
+          setSwitcherVisible(true);
+        }
+
+        lastScrollYRef.current = currentY;
+        ticking = false;
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [surahNomor]);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,22 +190,41 @@ export const SurahReaderView = memo(function SurahReaderView({
     };
   }, [surahNomor, reloadTick]);
 
-  // Scroll to requested targetAyat only when explicitly navigated
+  const scrollAyatBelowBars = (el: HTMLElement) => {
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const headerEl = document.querySelector('header');
+    const switcherEl = document.querySelector('[data-surah-switcher]');
+    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 64;
+    const switcherHeight = switcherEl ? switcherEl.getBoundingClientRect().height : 40;
+    const topOffset = Math.ceil(headerHeight + switcherHeight + 14);
+    const targetTop = Math.max(0, window.scrollY + el.getBoundingClientRect().top - topOffset);
+
+    programmaticScrollUntilRef.current = Date.now() + 800;
+    setSwitcherVisible(true);
+    window.scrollTo({
+      top: targetTop,
+      behavior: prefersReduced ? 'auto' : 'smooth',
+    });
+  };
+
+  // Scroll to requested targetAyat cleanly below floating bars when explicitly navigated
   useEffect(() => {
     if (!loading && surah && targetAyat && targetAyat >= 1) {
       const el = ayatRefs.current[targetAyat];
       if (el) {
         const timer = window.setTimeout(() => {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          scrollAyatBelowBars(el);
         }, 60);
         return () => window.clearTimeout(timer);
       }
     }
   }, [loading, surah, targetAyat, navigationTick]);
 
-  // Auto-scroll to currently playing ayat if inside this surah
+  // Auto-scroll to currently playing ayat so it always stays visible below floating header/switcher
   useEffect(() => {
     if (
+      !loading &&
+      surah &&
       activeTrack &&
       activeTrack.surahNomor === surahNomor &&
       activeTrack.ayatNomor !== null &&
@@ -180,14 +232,13 @@ export const SurahReaderView = memo(function SurahReaderView({
     ) {
       const el = ayatRefs.current[activeTrack.ayatNomor];
       if (el) {
-        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        el.scrollIntoView({
-          behavior: prefersReduced ? 'auto' : 'smooth',
-          block: 'center',
-        });
+        const timer = window.setTimeout(() => {
+          scrollAyatBelowBars(el);
+        }, 80);
+        return () => window.clearTimeout(timer);
       }
     }
-  }, [activeTrack, surahNomor, isAudioPlaying]);
+  }, [loading, surah, activeTrack, surahNomor, isAudioPlaying]);
 
   const bookmarkedIds = useMemo(() => new Set(bookmarks.map((b) => b.id)), [bookmarks]);
 
@@ -267,37 +318,59 @@ export const SurahReaderView = memo(function SurahReaderView({
     );
   }
 
+  const activeMenuAyat =
+    openMenuAyat !== null ? surah.ayat.find((a) => a.nomorAyat === openMenuAyat) ?? null : null;
+  const isActiveMenuBookmarked = activeMenuAyat
+    ? bookmarkedIds.has(`${surah.nomor}:${activeMenuAyat.nomorAyat}`)
+    : false;
+  const isActiveMenuTafsirOpen = activeMenuAyat
+    ? Boolean(expandedTafsir[activeMenuAyat.nomorAyat])
+    : false;
+
   return (
     <>
-      {/* Full-width Sticky Surah Switcher matching TopBar frosted glass */}
+      {/* Slim Auto-Hiding Sticky Surah Switcher (Next on Left, Previous on Right) */}
       <nav
         aria-label="Navigasi surah"
-        className="sticky top-14 sm:top-16 z-20 ios-glass-bar border-b"
+        data-surah-switcher
+        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+          switcherVisible
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-full opacity-0 pointer-events-none'
+        }`}
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 h-9 sm:h-10 flex items-center justify-between gap-2">
+          {/* Left: Surah Setelahnya (Next) */}
           <div className="flex min-w-0">
-            {surah.suratSebelumnya ? (
+            {surah.suratSelanjutnya ? (
               <button
                 type="button"
-                onClick={() => onSelectSurah(surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1)}
-                className="inline-flex items-center justify-start gap-2 px-2.5 py-1.5 min-h-[36px] max-w-[44vw] sm:max-w-[260px] text-xs sm:text-sm font-medium rounded-xl text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
+                aria-label={`Surah selanjutnya: ${surah.suratSelanjutnya.namaLatin}`}
+                onClick={() =>
+                  onSelectSurah(surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1)
+                }
+                className="inline-flex items-center justify-start gap-1.5 px-2 py-1 min-h-[30px] max-w-[45vw] sm:max-w-[260px] text-[11px] sm:text-xs font-medium rounded-lg text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                <span className="truncate">{surah.suratSebelumnya.namaLatin}</span>
+                <span className="truncate">{surah.suratSelanjutnya.namaLatin}</span>
               </button>
             ) : (
               <div aria-hidden="true" />
             )}
           </div>
 
+          {/* Right: Surah Sebelumnya (Previous) */}
           <div className="flex justify-end min-w-0">
-            {surah.suratSelanjutnya ? (
+            {surah.suratSebelumnya ? (
               <button
                 type="button"
-                onClick={() => onSelectSurah(surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1)}
-                className="inline-flex items-center justify-end gap-2 px-2.5 py-1.5 min-h-[36px] max-w-[44vw] sm:max-w-[260px] text-xs sm:text-sm font-medium rounded-xl text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
+                aria-label={`Surah sebelumnya: ${surah.suratSebelumnya.namaLatin}`}
+                onClick={() =>
+                  onSelectSurah(surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1)
+                }
+                className="inline-flex items-center justify-end gap-1.5 px-2 py-1 min-h-[30px] max-w-[45vw] sm:max-w-[260px] text-[11px] sm:text-xs font-medium rounded-lg text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
               >
-                <span className="truncate">{surah.suratSelanjutnya.namaLatin}</span>
+                <span className="truncate">{surah.suratSebelumnya.namaLatin}</span>
                 <ArrowRight className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
               </button>
             ) : (
@@ -438,94 +511,39 @@ export const SurahReaderView = memo(function SurahReaderView({
                   : 'px-1 sm:px-3'
               }`}
             >
-              {/* Verse content (non-selectable; menu opened via three-dot button only) */}
-              <div className="no-select-ayat">
+              {/* Verse content (non-selectable; tap verse or 3-dot button to open bottom sheet menu) */}
+              <div
+                className="no-select-ayat cursor-pointer"
+                onPointerDown={(e) => {
+                  pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+                }}
+                onClick={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  if (target && target.closest('button, a, [data-ayat-menu], [data-tafsir-panel]')) {
+                    return;
+                  }
+                  const start = pointerDownPosRef.current;
+                  if (start) {
+                    const dx = Math.abs(e.clientX - start.x);
+                    const dy = Math.abs(e.clientY - start.y);
+                    if (dx > 10 || dy > 10) return;
+                  }
+                  setOpenMenuAyat(ayat.nomorAyat);
+                }}
+              >
                 {/* Compact Verse Row: Three-Dot Menu (left) + Arabic Text (right) */}
                 <div className="flex items-start justify-between gap-2 sm:gap-4">
                   <div className="relative -ml-2 mt-1 shrink-0" data-ayat-menu>
                     <button
                       type="button"
-                      onClick={() =>
-                        setOpenMenuAyat((curr) => (curr === ayat.nomorAyat ? null : ayat.nomorAyat))
-                      }
+                      onClick={() => setOpenMenuAyat(ayat.nomorAyat)}
                       aria-label={`Menu ayat ${ayat.nomorAyat}`}
-                      aria-haspopup="menu"
+                      aria-haspopup="dialog"
                       aria-expanded={openMenuAyat === ayat.nomorAyat}
                       className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423]"
                     >
                       <MoreVertical className="w-4 h-4" />
                     </button>
-
-                    {openMenuAyat === ayat.nomorAyat && (
-                      <div
-                        role="menu"
-                        aria-label={`Pilihan untuk Ayat ${ayat.nomorAyat}`}
-                        className="absolute left-0 mt-1 w-48 rounded-2xl ios-glass-bar border py-1.5 z-30"
-                      >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onPlayAyatAudio(surah, ayat);
-                            setOpenMenuAyat(null);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-left text-sm font-medium text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                        >
-                          {isThisAyatPlaying ? (
-                            <Pause className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                          ) : (
-                            <Play className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                          )}
-                          <span>{isThisAyatPlaying ? 'Jeda Audio' : 'Putar Audio'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onToggleBookmark(surah, ayat);
-                            onSetLastRead(surah, ayat.nomorAyat);
-                            setOpenMenuAyat(null);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-left text-sm font-medium text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                        >
-                          <Bookmark
-                            className={`w-4 h-4 text-[#855E2A] dark:text-amber-400 shrink-0 ${
-                              isBookmarked ? 'fill-current' : ''
-                            }`}
-                          />
-                          <span>{isBookmarked ? 'Hapus Penanda' : 'Tandai Ayat'}</span>
-                        </button>
-
-                        {prefs.enableTafsir && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              handleToggleTafsir(ayat.nomorAyat);
-                              setOpenMenuAyat(null);
-                            }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-left text-sm font-medium text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                          >
-                            <BookOpenText className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                            <span>{isTafsirOpen ? 'Tutup Tafsir' : 'Lihat Tafsir'}</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            handleCopyAyat(surah, ayat);
-                            setOpenMenuAyat(null);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[40px] text-left text-sm font-medium text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                        >
-                          <Copy className="w-4 h-4 text-[#575047] dark:text-[#A8A298] shrink-0" />
-                          <span>Salin Ayat</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
 
                   {/* Layer 1: Teks Arab (dengan warna Tajwid jika diaktifkan) */}
@@ -674,6 +692,111 @@ export const SurahReaderView = memo(function SurahReaderView({
         })}
       </div>
       </div>
+
+      {/* Bottom Sheet Menu for Selected Ayat (slides up from bottom) */}
+      {activeMenuAyat && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 dark:bg-black/50 backdrop-blur-[3px] bottom-sheet-backdrop-enter"
+          onClick={() => setOpenMenuAyat(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ayat-sheet-title"
+            data-ayat-menu
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-t-[28px] ios-glass-bar border-t border-x shadow-2xl px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] bottom-sheet-enter"
+          >
+            {/* Grab Handle */}
+            <div
+              aria-hidden="true"
+              className="w-10 h-1 rounded-full bg-[#B5AA98]/80 dark:bg-white/25 mx-auto mb-3"
+            />
+
+            {/* Sheet Header */}
+            <div className="flex items-center justify-between gap-3 px-2 pb-3 border-b border-[#D6CEBE]/60 dark:border-white/10">
+              <div className="min-w-0">
+                <h2
+                  id="ayat-sheet-title"
+                  className="text-sm sm:text-base font-bold text-[#1C1917] dark:text-[#F5F2EB] tabular-nums truncate"
+                >
+                  QS. {surah.namaLatin} · Ayat {activeMenuAyat.nomorAyat}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenMenuAyat(null)}
+                aria-label="Tutup menu ayat"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Action Rows */}
+            <div className="mt-2 divide-y divide-[#D6CEBE]/40 dark:divide-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  onPlayAyatAudio(surah, activeMenuAyat);
+                  setOpenMenuAyat(null);
+                }}
+                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-semibold text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+              >
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#6B4423] dark:text-emerald-300 shrink-0">
+                  <Play className="w-4 h-4 ml-0.5" />
+                </span>
+                <span>Jalankan Audio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleBookmark(surah, activeMenuAyat);
+                  onSetLastRead(surah, activeMenuAyat.nomorAyat);
+                  setOpenMenuAyat(null);
+                }}
+                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+              >
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#855E2A] dark:text-amber-400 shrink-0">
+                  <Bookmark className={`w-4 h-4 ${isActiveMenuBookmarked ? 'fill-current' : ''}`} />
+                </span>
+                <span>{isActiveMenuBookmarked ? 'Hapus Penanda' : 'Tandai Ayat'}</span>
+              </button>
+
+              {prefs.enableTafsir && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleTafsir(activeMenuAyat.nomorAyat);
+                    setOpenMenuAyat(null);
+                  }}
+                  className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+                >
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#6B4423] dark:text-emerald-300 shrink-0">
+                    <BookOpenText className="w-4 h-4" />
+                  </span>
+                  <span>{isActiveMenuTafsirOpen ? 'Tutup Tafsir' : 'Lihat Tafsir'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleCopyAyat(surah, activeMenuAyat);
+                  setOpenMenuAyat(null);
+                }}
+                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+              >
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#575047] dark:text-[#A8A298] shrink-0">
+                  <Copy className="w-4 h-4" />
+                </span>
+                <span>Salin Ayat</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 });

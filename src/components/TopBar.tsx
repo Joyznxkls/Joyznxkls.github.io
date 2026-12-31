@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowRight, MoreVertical, Search, Settings, X } from 'lucide-react';
 import type { SmartSearchMatch } from '../utils/smartSearch';
 
@@ -6,6 +6,7 @@ export type ActivePage = 'catalog' | 'reader' | 'bookmarks' | 'settings';
 
 interface TopBarProps {
   activePage: ActivePage;
+  activeSurahName?: string;
   lastReadOpen: boolean;
   onNavigate: (page: ActivePage) => void;
   onOpenLastRead: () => void;
@@ -23,6 +24,7 @@ const BRAND_PHRASES = ['AL-Quran', 'Terjemahan Indonesia', 'Tafsir'] as const;
 
 export function TopBar({
   activePage,
+  activeSurahName,
   lastReadOpen,
   onNavigate,
   onOpenLastRead,
@@ -47,12 +49,27 @@ export function TopBar({
     { id: 'bookmarks', label: 'Terakhir Dibaca' },
   ];
 
+  const brandPhrases = useMemo(() => {
+    if (activePage === 'reader' && activeSurahName) {
+      return [`QS. ${activeSurahName}`, ...BRAND_PHRASES];
+    }
+    return [...BRAND_PHRASES];
+  }, [activePage, activeSurahName]);
+
+  const activePhrase = brandPhrases[phraseIndex] ?? brandPhrases[0];
+
+  useEffect(() => {
+    setPhraseIndex(0);
+    setCharCount(brandPhrases[0].length);
+    setIsDeleting(false);
+  }, [brandPhrases]);
+
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
 
-    const currentPhrase = BRAND_PHRASES[phraseIndex];
+    const currentPhrase = brandPhrases[phraseIndex] ?? brandPhrases[0];
     let delay = 92;
 
     if (!isDeleting && charCount === currentPhrase.length) {
@@ -68,14 +85,14 @@ export function TopBar({
         setIsDeleting(true);
       } else if (isDeleting && charCount === 0) {
         setIsDeleting(false);
-        setPhraseIndex((prev) => (prev + 1) % BRAND_PHRASES.length);
+        setPhraseIndex((prev) => (prev + 1) % brandPhrases.length);
       } else {
         setCharCount((prev) => prev + (isDeleting ? -1 : 1));
       }
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [phraseIndex, charCount, isDeleting]);
+  }, [brandPhrases, phraseIndex, charCount, isDeleting]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -150,13 +167,17 @@ export function TopBar({
           aria-label="AL-Quran, Terjemahan Indonesia, Tafsir — kembali ke daftar surah"
           className="inline-flex items-center h-9 flex-1 min-w-0 max-w-[250px] sm:flex-none sm:w-[250px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423] dark:focus-visible:ring-emerald-400 rounded-lg"
         >
-          <span className="sr-only">AL-Quran, Terjemahan Indonesia, Tafsir</span>
+          <span className="sr-only">
+            {activePage === 'reader' && activeSurahName
+              ? `QS. ${activeSurahName}, AL-Quran, Terjemahan Indonesia, Tafsir`
+              : 'AL-Quran, Terjemahan Indonesia, Tafsir'}
+          </span>
           <span
             aria-hidden="true"
-            className="inline-flex items-center whitespace-nowrap text-[15px] sm:text-lg font-bold tracking-tight text-[#6B4423] dark:text-emerald-300"
+            className="inline-flex items-center max-w-full whitespace-nowrap text-[15px] sm:text-lg font-bold tracking-tight text-[#6B4423] dark:text-emerald-300"
           >
-            <span>{BRAND_PHRASES[phraseIndex].slice(0, charCount)}</span>
-            <span className="inline-block w-[2px] h-[1.05em] ml-0.5 rounded-xs bg-[#6B4423] dark:bg-emerald-300 animate-pulse" />
+            <span className="truncate">{activePhrase.slice(0, charCount)}</span>
+            <span className="inline-block w-[2px] h-[1.05em] ml-0.5 rounded-xs bg-[#6B4423] dark:bg-emerald-300 animate-pulse shrink-0" />
           </span>
         </button>
 

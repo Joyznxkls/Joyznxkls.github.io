@@ -19,6 +19,7 @@ import {
   prefetchSurahWithTafsir,
 } from './services/quranApi';
 import type {
+  AudioPlaybackRate,
   AyatItem,
   BookmarkItem,
   LastReadState,
@@ -68,7 +69,6 @@ export default function App() {
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
-  const [autoAdvance, setAutoAdvance] = useState(true);
 
   // Sync Tailwind dark mode class on <html>
   useEffect(() => {
@@ -269,42 +269,58 @@ export default function App() {
     clearLastRead();
   }, []);
 
-  // Play specific audio source
-  const startAudioSource = useCallback((track: ActiveAudioTrack) => {
-    if (!audioRef.current) {
-      audioRef.current = new Audio();
+  // Keep HTMLAudioElement playbackRate synchronized with persisted preference
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = prefs.audioPlaybackRate;
     }
-    const audio = audioRef.current;
-    audio.src = track.src;
-    audio.currentTime = 0;
-    setActiveTrack(track);
-    setAudioProgress(0);
-    setAudioDuration(0);
-    audio
-      .play()
-      .then(() => {
-        setIsAudioPlaying(true);
-      })
-      .catch(() => {
-        setIsAudioPlaying(false);
-      });
-  }, []);
+  }, [prefs.audioPlaybackRate]);
 
+  // Play specific audio source (always starts from beginning)
+  const startAudioSource = useCallback(
+    (track: ActiveAudioTrack) => {
+      if (!audioRef.current) {
+        audioRef.current = new Audio();
+      }
+      const audio = audioRef.current;
+      audio.src = track.src;
+      audio.currentTime = 0;
+      audio.playbackRate = prefs.audioPlaybackRate;
+      setActiveTrack(track);
+      setAudioProgress(0);
+      setAudioDuration(0);
+      audio
+        .play()
+        .then(() => {
+          audio.playbackRate = prefs.audioPlaybackRate;
+          setIsAudioPlaying(true);
+        })
+        .catch(() => {
+          setIsAudioPlaying(false);
+        });
+    },
+    [prefs.audioPlaybackRate]
+  );
+
+  // Per-ayat menu action: always play/restart from 0:00 instead of toggling pause
   const handlePlayAyatAudio = useCallback(
     (surah: SurahDetail, ayat: AyatItem) => {
       const isSame =
         activeTrack?.surahNomor === surah.nomor && activeTrack?.ayatNomor === ayat.nomorAyat;
 
       if (isSame && audioRef.current) {
-        if (isAudioPlaying) {
-          audioRef.current.pause();
-          setIsAudioPlaying(false);
-        } else {
-          audioRef.current
-            .play()
-            .then(() => setIsAudioPlaying(true))
-            .catch(() => setIsAudioPlaying(false));
-        }
+        audioRef.current.currentTime = 0;
+        audioRef.current.playbackRate = prefs.audioPlaybackRate;
+        setAudioProgress(0);
+        audioRef.current
+          .play()
+          .then(() => {
+            if (audioRef.current) {
+              audioRef.current.playbackRate = prefs.audioPlaybackRate;
+            }
+            setIsAudioPlaying(true);
+          })
+          .catch(() => setIsAudioPlaying(false));
         return;
       }
 
@@ -318,7 +334,7 @@ export default function App() {
         qari: prefs.qari,
       });
     },
-    [activeTrack, isAudioPlaying, prefs.qari, startAudioSource]
+    [activeTrack, prefs.audioPlaybackRate, prefs.qari, startAudioSource]
   );
 
   const playOffsetAyat = useCallback(
@@ -364,11 +380,12 @@ export default function App() {
       setAudioDuration(audio.duration || 0);
     };
     const handleLoadedMetadata = () => {
+      audio.playbackRate = prefs.audioPlaybackRate;
       setAudioDuration(audio.duration || 0);
     };
     const handleEnded = () => {
       if (
-        autoAdvance &&
+        prefs.audioAutoAdvance &&
         activeTrack &&
         activeTrack.ayatNomor !== null &&
         activeTrack.ayatNomor < activeTrack.totalAyat
@@ -388,7 +405,7 @@ export default function App() {
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('ended', handleEnded);
     };
-  }, [activeTrack, autoAdvance, playOffsetAyat]);
+  }, [activeTrack, prefs.audioPlaybackRate, prefs.audioAutoAdvance, playOffsetAyat]);
 
   // Cleanup audio on app unmount
   useEffect(() => {
@@ -432,6 +449,22 @@ export default function App() {
     setAudioDuration(0);
   }, []);
 
+  const handleChangePlaybackRate = useCallback(
+    (rate: AudioPlaybackRate) => {
+      updatePrefs({ audioPlaybackRate: rate });
+    },
+    [updatePrefs]
+  );
+
+  const handleToggleAutoAdvance = useCallback(() => {
+    updatePrefs({ audioAutoAdvance: !prefs.audioAutoAdvance });
+  }, [prefs.audioAutoAdvance, updatePrefs]);
+
+  const handleOpenActiveTrack = useCallback(() => {
+    if (!activeTrack) return;
+    handleSelectSurah(activeTrack.surahNomor, activeTrack.ayatNomor ?? undefined);
+  }, [activeTrack, handleSelectSurah]);
+
   const activeSurahName =
     surahs.find((s) => s.nomor === selectedSurah)?.namaLatin ?? 'Al-Fatihah';
 
@@ -443,6 +476,7 @@ export default function App() {
       />
       <TopBar
         activePage={activePage}
+        activeSurahName={activeSurahName}
         lastReadOpen={lastReadOpen}
         onNavigate={(page) => {
           setLastReadOpen(false);
@@ -527,12 +561,15 @@ export default function App() {
         isPlaying={isAudioPlaying}
         progress={audioProgress}
         duration={audioDuration}
-        autoAdvance={autoAdvance}
+        autoAdvance={prefs.audioAutoAdvance}
+        playbackRate={prefs.audioPlaybackRate}
+        onChangePlaybackRate={handleChangePlaybackRate}
         onTogglePlay={handleToggleAudioPlay}
         onSeek={handleSeekAudio}
         onPrevAyat={() => void playOffsetAyat(-1)}
         onNextAyat={() => void playOffsetAyat(1)}
-        onToggleAutoAdvance={() => setAutoAdvance((prev) => !prev)}
+        onToggleAutoAdvance={handleToggleAutoAdvance}
+        onOpenActiveTrack={handleOpenActiveTrack}
         onClose={handleCloseAudio}
       />
 
