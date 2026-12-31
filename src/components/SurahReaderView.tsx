@@ -693,10 +693,10 @@ export const SurahReaderView = memo(function SurahReaderView({
       </div>
       </div>
 
-      {/* Bottom Sheet Menu for Selected Ayat (slides up from bottom) */}
+      {/* Compact Bottom Sheet Menu for Selected Ayat */}
       {activeMenuAyat && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 dark:bg-black/50 backdrop-blur-[3px] bottom-sheet-backdrop-enter"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 dark:bg-black/45 backdrop-blur-[2px] bottom-sheet-backdrop-enter"
           onClick={() => setOpenMenuAyat(null)}
         >
           <div
@@ -705,47 +705,43 @@ export const SurahReaderView = memo(function SurahReaderView({
             aria-labelledby="ayat-sheet-title"
             data-ayat-menu
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-t-[28px] ios-glass-bar border-t border-x shadow-2xl px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] bottom-sheet-enter"
+            className="w-full sm:max-w-sm rounded-t-[22px] ios-glass-bar border-t sm:border-x shadow-2xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bottom-sheet-enter"
           >
-            {/* Grab Handle */}
+            {/* Slim Grab Handle */}
             <div
               aria-hidden="true"
-              className="w-10 h-1 rounded-full bg-[#B5AA98]/80 dark:bg-white/25 mx-auto mb-3"
+              className="w-8 h-1 rounded-full bg-[#B5AA98]/75 dark:bg-white/25 mx-auto mb-1.5"
             />
 
-            {/* Sheet Header */}
-            <div className="flex items-center justify-between gap-3 px-2 pb-3 border-b border-[#D6CEBE]/60 dark:border-white/10">
-              <div className="min-w-0">
-                <h2
-                  id="ayat-sheet-title"
-                  className="text-sm sm:text-base font-bold text-[#1C1917] dark:text-[#F5F2EB] tabular-nums truncate"
-                >
-                  QS. {surah.namaLatin} · Ayat {activeMenuAyat.nomorAyat}
-                </h2>
-              </div>
+            {/* Compact Sheet Header */}
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 border-b border-[#D6CEBE]/55 dark:border-white/10">
+              <h2
+                id="ayat-sheet-title"
+                className="text-xs sm:text-sm font-semibold text-[#575047] dark:text-[#C8C2B8] tabular-nums truncate"
+              >
+                QS. {surah.namaLatin} · Ayat {activeMenuAyat.nomorAyat}
+              </h2>
               <button
                 type="button"
                 onClick={() => setOpenMenuAyat(null)}
                 aria-label="Tutup menu ayat"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Action Rows */}
-            <div className="mt-2 divide-y divide-[#D6CEBE]/40 dark:divide-white/10">
+            {/* Compact Action Rows */}
+            <div className="mt-1 space-y-0.5">
               <button
                 type="button"
                 onClick={() => {
                   onPlayAyatAudio(surah, activeMenuAyat);
                   setOpenMenuAyat(null);
                 }}
-                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-semibold text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-semibold text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#6B4423] dark:text-emerald-300 shrink-0">
-                  <Play className="w-4 h-4 ml-0.5" />
-                </span>
+                <Play className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
                 <span>Jalankan Audio</span>
               </button>
 
@@ -756,11 +752,13 @@ export const SurahReaderView = memo(function SurahReaderView({
                   onSetLastRead(surah, activeMenuAyat.nomorAyat);
                   setOpenMenuAyat(null);
                 }}
-                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#855E2A] dark:text-amber-400 shrink-0">
-                  <Bookmark className={`w-4 h-4 ${isActiveMenuBookmarked ? 'fill-current' : ''}`} />
-                </span>
+                <Bookmark
+                  className={`w-4 h-4 text-[#855E2A] dark:text-amber-400 shrink-0 ${
+                    isActiveMenuBookmarked ? 'fill-current' : ''
+                  }`}
+                />
                 <span>{isActiveMenuBookmarked ? 'Hapus Penanda' : 'Tandai Ayat'}</span>
               </button>
 
@@ -771,11 +769,9 @@ export const SurahReaderView = memo(function SurahReaderView({
                     handleToggleTafsir(activeMenuAyat.nomorAyat);
                     setOpenMenuAyat(null);
                   }}
-                  className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
                 >
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#6B4423] dark:text-emerald-300 shrink-0">
-                    <BookOpenText className="w-4 h-4" />
-                  </span>
+                  <BookOpenText className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
                   <span>{isActiveMenuTafsirOpen ? 'Tutup Tafsir' : 'Lihat Tafsir'}</span>
                 </button>
               )}
@@ -786,11 +782,9 @@ export const SurahReaderView = memo(function SurahReaderView({
                   handleCopyAyat(surah, activeMenuAyat);
                   setOpenMenuAyat(null);
                 }}
-                className="w-full flex items-center gap-3.5 px-3 py-3.5 min-h-[52px] text-left text-[15px] font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl ios-glass-inset text-[#575047] dark:text-[#A8A298] shrink-0">
-                  <Copy className="w-4 h-4" />
-                </span>
+                <Copy className="w-4 h-4 text-[#575047] dark:text-[#A8A298] shrink-0" />
                 <span>Salin Ayat</span>
               </button>
             </div>
