@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -81,11 +81,35 @@ export const SurahReaderView = memo(function SurahReaderView({
   const [copiedAyat, setCopiedAyat] = useState<number | null>(null);
   const [openMenuAyat, setOpenMenuAyat] = useState<number | null>(null);
   const [switcherVisible, setSwitcherVisible] = useState(true);
+  const [swipeHint, setSwipeHint] = useState<{
+    direction: 'next' | 'prev';
+    name: string;
+    ready: boolean;
+  } | null>(null);
 
   const ayatRefs = useRef<Record<number, HTMLElement | null>>({});
   const lastScrollYRef = useRef(0);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const programmaticScrollUntilRef = useRef(0);
+  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const swipeStateRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastX: number;
+    locked: 'none' | 'horizontal' | 'vertical';
+  } | null>(null);
+  const swipeHintRef = useRef<{ direction: 'next' | 'prev'; ready: boolean } | null>(null);
+  const didSwipeRef = useRef(false);
+
+  const prefetchNeighbors = (current: SurahDetail) => {
+    if (current.suratSelanjutnya) {
+      prefetchSurahWithTafsir(current.suratSelanjutnya.nomor);
+    }
+    if (current.suratSebelumnya) {
+      prefetchSurahWithTafsir(current.suratSebelumnya.nomor);
+    }
+  };
 
   // Escape closes bottom sheet & lock background scroll when bottom sheet is open
   useEffect(() => {
@@ -140,6 +164,7 @@ export const SurahReaderView = memo(function SurahReaderView({
     let cancelled = false;
     const cached = getCachedSurahWithTafsir(surahNomor);
     setOpenMenuAyat(null);
+    resetSwipeTransform();
 
     if (cached) {
       setSurah(cached.surah);
@@ -150,12 +175,7 @@ export const SurahReaderView = memo(function SurahReaderView({
       setShowIntro(false);
       setExpandedTafsir({});
       setAyatTafsirTab({});
-      if (cached.surah.suratSelanjutnya) {
-        prefetchSurahWithTafsir(cached.surah.suratSelanjutnya.nomor);
-      }
-      if (cached.surah.suratSebelumnya) {
-        prefetchSurahWithTafsir(cached.surah.suratSebelumnya.nomor);
-      }
+      prefetchNeighbors(cached.surah);
       return;
     }
 
@@ -172,12 +192,7 @@ export const SurahReaderView = memo(function SurahReaderView({
         setTafsirTahliliMap(result.tafsirTahliliMap);
         setTafsirWajizMap(result.tafsirWajizMap);
         setLoading(false);
-        if (result.surah.suratSelanjutnya) {
-          prefetchSurahWithTafsir(result.surah.suratSelanjutnya.nomor);
-        }
-        if (result.surah.suratSebelumnya) {
-          prefetchSurahWithTafsir(result.surah.suratSebelumnya.nomor);
-        }
+        prefetchNeighbors(result.surah);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -271,6 +286,117 @@ export const SurahReaderView = memo(function SurahReaderView({
       }, 1800);
     } catch {
       // Clipboard API unavailable in restricted contexts
+    }
+  };
+
+  const resetSwipeTransform = () => {
+    const el = swipeContainerRef.current;
+    if (el) {
+      el.style.transition = 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)';
+      el.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (swipeHintRef.current) {
+      swipeHintRef.current = null;
+      setSwipeHint(null);
+    }
+  };
+
+  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    if (!surah || openMenuAyat !== null || event.touches.length !== 1) {
+      swipeStateRef.current = null;
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [data-tafsir-panel], [data-ayat-menu], [data-surah-switcher]')) {
+      swipeStateRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    didSwipeRef.current = false;
+    swipeStateRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      lastX: touch.clientX,
+      locked: 'none',
+    };
+  };
+
+  const handleTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+    const state = swipeStateRef.current;
+    if (!state || !surah || event.touches.length !== 1) return;
+
+    const touch = event.touches[0];
+    const dx = touch.clientX - state.startX;
+    const dy = touch.clientY - state.startY;
+    state.lastX = touch.clientX;
+
+    if (state.locked === 'vertical') return;
+    if (state.locked === 'none') {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        state.locked = 'vertical';
+        return;
+      }
+      if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        state.locked = 'horizontal';
+        didSwipeRef.current = true;
+      } else {
+        return;
+      }
+    }
+
+    // Mushaf direction: swipe right (dx > 0) -> Surah Setelahnya (left), swipe left (dx < 0) -> Surah Sebelumnya (right)
+    const direction: 'next' | 'prev' = dx > 0 ? 'next' : 'prev';
+    const neighbor = direction === 'next' ? surah.suratSelanjutnya : surah.suratSebelumnya;
+    const el = swipeContainerRef.current;
+    if (el) {
+      const offset = neighbor
+        ? Math.max(-72, Math.min(72, dx * 0.28))
+        : Math.max(-20, Math.min(20, dx * 0.08));
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${offset}px, 0, 0)`;
+    }
+
+    if (!neighbor) {
+      if (swipeHintRef.current) {
+        swipeHintRef.current = null;
+        setSwipeHint(null);
+      }
+      return;
+    }
+
+    const ready = Math.abs(dx) >= 76;
+    if (
+      !swipeHintRef.current ||
+      swipeHintRef.current.direction !== direction ||
+      swipeHintRef.current.ready !== ready
+    ) {
+      swipeHintRef.current = { direction, ready };
+      setSwipeHint({ direction, name: neighbor.namaLatin, ready });
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const state = swipeStateRef.current;
+    swipeStateRef.current = null;
+    if (!state || !surah || state.locked !== 'horizontal') {
+      resetSwipeTransform();
+      return;
+    }
+
+    const dx = state.lastX - state.startX;
+    const elapsed = Date.now() - state.startTime;
+    const neighbor = dx > 0 ? surah.suratSelanjutnya : surah.suratSebelumnya;
+    const shouldNavigate =
+      Boolean(neighbor) && (Math.abs(dx) >= 84 || (Math.abs(dx) >= 48 && elapsed < 260));
+
+    resetSwipeTransform();
+    window.setTimeout(() => {
+      didSwipeRef.current = false;
+    }, 80);
+
+    if (shouldNavigate && neighbor) {
+      onSelectSurah(neighbor.nomor);
     }
   };
 
@@ -380,7 +506,34 @@ export const SurahReaderView = memo(function SurahReaderView({
         </div>
       </nav>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 space-y-5">
+      {/* Transient Swipe Hint (only rendered while actively swiping horizontally) */}
+      {swipeHint && (
+        <div
+          aria-hidden="true"
+          className="fixed top-28 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+        >
+          <div
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full ios-glass-bar border text-xs font-semibold transition-all duration-150 ${
+              swipeHint.ready
+                ? 'text-[#6B4423] dark:text-emerald-300 scale-105'
+                : 'text-[#575047] dark:text-[#A8A298] opacity-85'
+            }`}
+          >
+            {swipeHint.direction === 'next' && <ArrowLeft className="w-3.5 h-3.5 shrink-0" />}
+            <span className="max-w-[180px] truncate">{swipeHint.name}</span>
+            {swipeHint.direction === 'prev' && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={swipeContainerRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 space-y-5 will-change-transform"
+      >
 
       {/* Surah Masthead (flat, no glass) */}
       <section className="px-2 pt-3 pb-1 sm:pt-5 sm:pb-2 text-center">
@@ -518,6 +671,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                   pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
                 }}
                 onClick={(e) => {
+                  if (didSwipeRef.current) return;
                   const target = e.target as HTMLElement | null;
                   if (target && target.closest('button, a, [data-ayat-menu], [data-tafsir-panel]')) {
                     return;

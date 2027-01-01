@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowRight, MoreVertical, Search, Settings, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { ArrowRight, CornerDownRight, MoreVertical, Search, Settings, X } from 'lucide-react';
 import type { SmartSearchMatch } from '../utils/smartSearch';
 
-export type ActivePage = 'catalog' | 'reader' | 'bookmarks' | 'settings';
+export type ActivePage = 'catalog' | 'reader' | 'settings';
 
 interface TopBarProps {
   activePage: ActivePage;
   activeSurahName?: string;
+  activeSurahTotalAyat?: number;
   lastReadOpen: boolean;
   onNavigate: (page: ActivePage) => void;
   onOpenLastRead: () => void;
@@ -18,6 +19,7 @@ interface TopBarProps {
   onSearchChange: (value: string) => void;
   onSubmitSearch: () => void;
   onSelectQuickResult: (surahNomor: number, ayatNomor?: number) => void;
+  onJumpToAyat?: (ayatNomor: number) => void;
 }
 
 const BRAND_PHRASES = ['AL-Quran', 'Terjemahan Indonesia', 'Tafsir'] as const;
@@ -25,6 +27,7 @@ const BRAND_PHRASES = ['AL-Quran', 'Terjemahan Indonesia', 'Tafsir'] as const;
 export function TopBar({
   activePage,
   activeSurahName,
+  activeSurahTotalAyat,
   lastReadOpen,
   onNavigate,
   onOpenLastRead,
@@ -36,40 +39,33 @@ export function TopBar({
   onSearchChange,
   onSubmitSearch,
   onSelectQuickResult,
+  onJumpToAyat,
 }: TopBarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [jumpInput, setJumpInput] = useState('');
+  const [jumpError, setJumpError] = useState<string | null>(null);
   const [phraseIndex, setPhraseIndex] = useState(0);
   const [charCount, setCharCount] = useState<number>(BRAND_PHRASES[0].length);
   const [isDeleting, setIsDeleting] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const jumpInputRef = useRef<HTMLInputElement | null>(null);
 
-  const navItems: { id: ActivePage; label: string }[] = [
+  const isReadingSurah = activePage === 'reader' && Boolean(activeSurahName);
+
+  const navItems: { id: 'catalog' | 'last-read'; label: string }[] = [
     { id: 'catalog', label: 'Daftar Surah' },
-    { id: 'bookmarks', label: 'Terakhir Dibaca' },
+    { id: 'last-read', label: 'Terakhir Dibaca' },
   ];
 
-  const brandPhrases = useMemo(() => {
-    if (activePage === 'reader' && activeSurahName) {
-      return [`QS. ${activeSurahName}`, ...BRAND_PHRASES];
-    }
-    return [...BRAND_PHRASES];
-  }, [activePage, activeSurahName]);
-
-  const activePhrase = brandPhrases[phraseIndex] ?? brandPhrases[0];
+  const activePhrase = BRAND_PHRASES[phraseIndex] ?? BRAND_PHRASES[0];
 
   useEffect(() => {
-    setPhraseIndex(0);
-    setCharCount(brandPhrases[0].length);
-    setIsDeleting(false);
-  }, [brandPhrases]);
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (isReadingSurah || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
 
-    const currentPhrase = brandPhrases[phraseIndex] ?? brandPhrases[0];
+    const currentPhrase = BRAND_PHRASES[phraseIndex] ?? BRAND_PHRASES[0];
     let delay = 92;
 
     if (!isDeleting && charCount === currentPhrase.length) {
@@ -85,14 +81,14 @@ export function TopBar({
         setIsDeleting(true);
       } else if (isDeleting && charCount === 0) {
         setIsDeleting(false);
-        setPhraseIndex((prev) => (prev + 1) % brandPhrases.length);
+        setPhraseIndex((prev) => (prev + 1) % BRAND_PHRASES.length);
       } else {
         setCharCount((prev) => prev + (isDeleting ? -1 : 1));
       }
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [brandPhrases, phraseIndex, charCount, isDeleting]);
+  }, [isReadingSurah, phraseIndex, charCount, isDeleting]);
 
   useEffect(() => {
     if (searchOpen) {
@@ -102,7 +98,14 @@ export function TopBar({
       return () => window.clearTimeout(timer);
     }
     setHighlightedIndex(-1);
+    setJumpInput('');
+    setJumpError(null);
   }, [searchOpen]);
+
+  useEffect(() => {
+    setJumpInput('');
+    setJumpError(null);
+  }, [activeSurahName, activeSurahTotalAyat]);
 
   useEffect(() => {
     setHighlightedIndex(-1);
@@ -119,13 +122,13 @@ export function TopBar({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [searchOpen, onCloseSearch]);
 
-  const handleNavClick = (page: ActivePage) => {
-    if (page === 'bookmarks') {
+  const handleNavClick = (id: 'catalog' | 'last-read' | 'settings') => {
+    if (id === 'last-read') {
       onOpenLastRead();
       setMobileMenuOpen(false);
       return;
     }
-    onNavigate(page);
+    onNavigate(id);
     setMobileMenuOpen(false);
   };
 
@@ -155,7 +158,29 @@ export function TopBar({
     }
   };
 
+  const canJumpAyat =
+    activePage === 'reader' && typeof activeSurahTotalAyat === 'number' && activeSurahTotalAyat > 0 && Boolean(onJumpToAyat);
+
+  const handleJumpSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canJumpAyat || !activeSurahTotalAyat || !onJumpToAyat) return;
+
+    const parsed = Number.parseInt(jumpInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > activeSurahTotalAyat) {
+      setJumpError(`Masukkan ayat 1 sampai ${activeSurahTotalAyat}.`);
+      jumpInputRef.current?.focus();
+      return;
+    }
+
+    jumpInputRef.current?.blur();
+    setJumpInput('');
+    setJumpError(null);
+    onJumpToAyat(parsed);
+  };
+
   const hasQuery = searchQuery.trim().length > 0;
+  const searchOpenLabel = canJumpAyat ? 'Tutup pencarian dan loncat ayat' : 'Tutup pencarian surah';
+  const searchClosedLabel = canJumpAyat ? 'Cari surah atau loncat ayat' : 'Cari surah';
 
   return (
     <header className="sticky top-0 z-30 ios-glass-bar border-b">
@@ -176,8 +201,14 @@ export function TopBar({
             aria-hidden="true"
             className="inline-flex items-center max-w-full whitespace-nowrap text-[15px] sm:text-lg font-bold tracking-tight text-[#6B4423] dark:text-emerald-300"
           >
-            <span className="truncate">{activePhrase.slice(0, charCount)}</span>
-            <span className="inline-block w-[2px] h-[1.05em] ml-0.5 rounded-xs bg-[#6B4423] dark:bg-emerald-300 animate-pulse shrink-0" />
+            {isReadingSurah ? (
+              <span className="truncate">QS. {activeSurahName}</span>
+            ) : (
+              <>
+                <span className="truncate">{activePhrase.slice(0, charCount)}</span>
+                <span className="inline-block w-[2px] h-[1.05em] ml-0.5 rounded-xs bg-[#6B4423] dark:bg-emerald-300 animate-pulse shrink-0" />
+              </>
+            )}
           </span>
         </button>
 
@@ -185,7 +216,7 @@ export function TopBar({
         <div className="hidden md:flex items-center gap-6">
           <nav aria-label="Navigasi utama" className="flex items-center gap-6">
             {navItems.map((item) => {
-              const isActive = item.id === 'bookmarks' ? lastReadOpen : !lastReadOpen && activePage === item.id;
+              const isActive = item.id === 'last-read' ? lastReadOpen : !lastReadOpen && activePage === item.id;
               return (
                 <button
                   key={item.id}
@@ -208,7 +239,7 @@ export function TopBar({
               type="button"
               onClick={onToggleSearch}
               aria-expanded={searchOpen}
-              aria-label={searchOpen ? 'Tutup pencarian surah' : 'Cari surah'}
+              aria-label={searchOpen ? searchOpenLabel : searchClosedLabel}
               className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423] ${
                 searchOpen
                   ? 'ios-glass-inset text-[#6B4423] dark:text-emerald-300'
@@ -244,7 +275,7 @@ export function TopBar({
               onToggleSearch();
             }}
             aria-expanded={searchOpen}
-            aria-label={searchOpen ? 'Tutup pencarian surah' : 'Cari surah'}
+            aria-label={searchOpen ? searchOpenLabel : searchClosedLabel}
             className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
               searchOpen
                 ? 'ios-glass-inset text-[#6B4423] dark:text-emerald-300'
@@ -338,6 +369,72 @@ export function TopBar({
                 </button>
               </form>
 
+              {canJumpAyat && activeSurahTotalAyat && (
+                <div className="mt-2.5 pt-2.5 border-t border-[#D6CEBE]/45 dark:border-white/10">
+                  <form
+                    onSubmit={handleJumpSubmit}
+                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
+                  >
+                    <label
+                      htmlFor="topbar-jump-ayat"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#575047] dark:text-[#A8A298] min-w-0"
+                    >
+                      <CornerDownRight
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-400 shrink-0"
+                      />
+                      <span className="truncate">
+                        Loncat ayat{activeSurahName ? ` ${activeSurahName}` : ''}{' '}
+                        <span className="text-[#787066] dark:text-[#8E887E] tabular-nums">
+                          (1–{activeSurahTotalAyat})
+                        </span>
+                      </span>
+                    </label>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+                      <input
+                        id="topbar-jump-ayat"
+                        ref={jumpInputRef}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        enterKeyHint="go"
+                        autoComplete="off"
+                        value={jumpInput}
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/\D/g, '');
+                          setJumpInput(digitsOnly);
+                          if (jumpError) setJumpError(null);
+                        }}
+                        placeholder={`No. ayat (1–${activeSurahTotalAyat})`}
+                        aria-invalid={Boolean(jumpError)}
+                        aria-describedby={jumpError ? 'topbar-jump-ayat-error' : undefined}
+                        className={`flex-1 sm:w-36 px-3 py-1.5 min-h-[38px] text-sm font-medium tabular-nums ios-glass-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#787066] dark:placeholder:text-[#8E887E] rounded-xl focus:outline-none focus:ring-2 ${
+                          jumpError
+                            ? 'ring-1 ring-red-500/70 focus:ring-red-500'
+                            : 'focus:ring-[#6B4423] dark:focus:ring-emerald-500'
+                        }`}
+                      />
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl shadow-xs transition-all active:scale-[0.985] whitespace-nowrap shrink-0"
+                      >
+                        Loncat
+                      </button>
+                    </div>
+                  </form>
+                  {jumpError && (
+                    <p
+                      id="topbar-jump-ayat-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400"
+                    >
+                      {jumpError}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Smart Live Quick-Match Glass Dropdown */}
               {hasQuery && quickResults.length > 0 && (
                 <div
@@ -397,7 +494,7 @@ export function TopBar({
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-[#D6CEBE]/50 dark:border-white/10 px-4 py-3 space-y-1.5">
           {navItems.map((item) => {
-            const isActive = item.id === 'bookmarks' ? lastReadOpen : !lastReadOpen && activePage === item.id;
+            const isActive = item.id === 'last-read' ? lastReadOpen : !lastReadOpen && activePage === item.id;
             return (
               <button
                 key={item.id}

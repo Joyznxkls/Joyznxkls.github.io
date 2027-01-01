@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioPlayerBar, type ActiveAudioTrack } from './components/AudioPlayerBar';
-import { BookmarksView } from './components/BookmarksView';
 import { LastReadPopup } from './components/LastReadPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SettingsView } from './components/SettingsView';
@@ -242,28 +241,6 @@ export default function App() {
     });
   }, []);
 
-  const handleRemoveBookmark = useCallback((id: string) => {
-    setBookmarks((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      saveBookmarks(next);
-      return next;
-    });
-  }, []);
-
-  const handleRemoveSelectedBookmarks = useCallback((ids: string[]) => {
-    const idSet = new Set(ids);
-    setBookmarks((prev) => {
-      const next = prev.filter((item) => !idSet.has(item.id));
-      saveBookmarks(next);
-      return next;
-    });
-  }, []);
-
-  const handleClearAllBookmarks = useCallback(() => {
-    setBookmarks([]);
-    saveBookmarks([]);
-  }, []);
-
   const handleClearLastRead = useCallback(() => {
     setLastRead(null);
     clearLastRead();
@@ -465,8 +442,9 @@ export default function App() {
     handleSelectSurah(activeTrack.surahNomor, activeTrack.ayatNomor ?? undefined);
   }, [activeTrack, handleSelectSurah]);
 
-  const activeSurahName =
-    surahs.find((s) => s.nomor === selectedSurah)?.namaLatin ?? 'Al-Fatihah';
+  const activeSurahSummary = surahs.find((s) => s.nomor === selectedSurah);
+  const activeSurahName = activeSurahSummary?.namaLatin ?? 'Al-Fatihah';
+  const activeSurahTotalAyat = activeSurahSummary?.jumlahAyat;
 
   return (
     <div className="relative isolate min-h-screen flex flex-col text-[#1C1917] dark:text-[#EFECE6]">
@@ -477,6 +455,7 @@ export default function App() {
       <TopBar
         activePage={activePage}
         activeSurahName={activeSurahName}
+        activeSurahTotalAyat={activeSurahTotalAyat}
         lastReadOpen={lastReadOpen}
         onNavigate={(page) => {
           setLastReadOpen(false);
@@ -497,6 +476,7 @@ export default function App() {
         onSearchChange={handleSearchChange}
         onSubmitSearch={handleSubmitSearch}
         onSelectQuickResult={handleSelectSurah}
+        onJumpToAyat={(ayatNomor) => handleSelectSurah(selectedSurah, ayatNomor)}
       />
 
       <main className={`flex-1 ${activeTrack ? 'pb-24' : 'pb-10'}`}>
@@ -530,19 +510,6 @@ export default function App() {
               onPlayAyatAudio={handlePlayAyatAudio}
             />
           </div>
-        )}
-
-        {activePage === 'bookmarks' && (
-          <BookmarksView
-            bookmarks={bookmarks}
-            lastRead={lastRead}
-            onOpenAyat={(surahNomor, ayatNomor) => handleSelectSurah(surahNomor, ayatNomor)}
-            onRemoveBookmark={handleRemoveBookmark}
-            onRemoveSelectedBookmarks={handleRemoveSelectedBookmarks}
-            onClearAllBookmarks={handleClearAllBookmarks}
-            onClearLastRead={handleClearLastRead}
-            onBrowseSurahs={() => navigateToPage('catalog')}
-          />
         )}
 
         {activePage === 'settings' && (
