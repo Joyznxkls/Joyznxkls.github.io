@@ -1,4 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent,
+} from 'react';
 import {
   AlertCircle,
   Bookmark,
@@ -14,6 +23,7 @@ import {
 import {
   cleanDescriptionParagraphs,
   fetchSurahWithTafsir,
+  getCachedSurahList,
   getCachedSurahWithTafsir,
   prefetchSurahWithTafsir,
   splitTafsirParagraphs,
@@ -31,8 +41,9 @@ import type {
 } from '../types/quran';
 import type { ActiveAudioTrack } from './AudioPlayerBar';
 
+const SLIDE_DURATION_MS = 260;
 const SLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const PREVIEW_AYAT_LIMIT = 10;
+const PREVIEW_AYAT_LIMIT = 4;
 
 interface SurahReaderViewProps {
   surahNomor: number;
@@ -60,6 +71,8 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
   prefs: ReadingPreferences;
 }) {
   const previewAyat = detail ? detail.ayat.slice(0, PREVIEW_AYAT_LIMIT) : [];
+  const summary = detail ?? getCachedSurahList()?.find((s) => s.nomor === neighbor.nomor) ?? null;
+  const hasIntro = Boolean(summary?.deskripsi?.trim());
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
@@ -74,16 +87,23 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
         <h2 className="mt-1.5 text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance">
           {neighbor.namaLatin}
         </h2>
-        <div className="mt-1.5 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
-          {detail ? (
+        <div className="mt-1.5 min-h-6 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+          {summary ? (
             <>
-              <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{detail.arti}</span>
+              <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{summary.arti}</span>
               <span aria-hidden="true">·</span>
-              <span>{detail.tempatTurun}</span>
+              <span>{summary.tempatTurun}</span>
               <span aria-hidden="true">·</span>
             </>
           ) : null}
           <span>{neighbor.jumlahAyat} Ayat</span>
+          {hasIntro && (
+            <span className="relative inline-flex items-center ml-0.5">
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#787066] dark:text-[#9C968B]">
+                <AlertCircle className="w-3.5 h-3.5" />
+              </span>
+            </span>
+          )}
         </div>
       </section>
 
@@ -97,12 +117,12 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="text-xs italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[13px] italic text-[#6B4423] dark:text-emerald-300">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="text-xs text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[13px] text-[#6B6257] dark:text-[#9C968B]">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -130,13 +150,13 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
                 </p>
               </div>
               {prefs.showLatin && (
-                <p className="mt-3 sm:mt-4 mb-2 max-w-3xl text-sm sm:text-[15px] italic text-[#6B4423] dark:text-emerald-300 leading-relaxed">
+                <p className="font-reading mt-3 sm:mt-4 mb-2 max-w-3xl text-[15px] sm:text-[16px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.72]">
                   {ayat.teksLatin.trim()}
                 </p>
               )}
               {prefs.showTranslation && (
                 <p
-                  className={`max-w-3xl text-[15px] sm:text-base text-[#1C1917] dark:text-[#EFECE6] leading-[1.7] ${
+                  className={`font-reading max-w-3xl text-[16px] sm:text-[17px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.75] ${
                     prefs.showLatin ? '' : 'mt-3 sm:mt-4'
                   }`}
                 >
@@ -208,8 +228,25 @@ export const SurahReaderView = memo(function SurahReaderView({
   const prevPanelRef = useRef<HTMLDivElement | null>(null);
   const switcherTrackRef = useRef<HTMLDivElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
+  const rafMoveRef = useRef<number | null>(null);
+  const pendingDxRef = useRef<number | null>(null);
   const isCommittingRef = useRef(false);
+  const isPagerSwapRef = useRef(false);
+  const lastCommittedSurahRef = useRef<number | null>(initialCached?.surah.nomor ?? null);
   const didSwipeRef = useRef(false);
+  const sheetPanelRef = useRef<HTMLDivElement | null>(null);
+  const sheetBackdropRef = useRef<HTMLDivElement | null>(null);
+  const sheetCloseTimerRef = useRef<number | null>(null);
+  const sheetClosingRef = useRef(false);
+  const sheetDidDragRef = useRef(false);
+  const sheetDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startTime: number;
+    lastY: number;
+    height: number;
+    dragged: boolean;
+  } | null>(null);
   const swipeStateRef = useRef<{
     startX: number;
     startY: number;
@@ -262,18 +299,142 @@ export const SurahReaderView = memo(function SurahReaderView({
     }
   };
 
+  const clearSheetCloseTimer = () => {
+    if (sheetCloseTimerRef.current !== null) {
+      window.clearTimeout(sheetCloseTimerRef.current);
+      sheetCloseTimerRef.current = null;
+    }
+  };
+
+  const dismissBottomSheetSmooth = () => {
+    if (sheetClosingRef.current) return;
+    sheetClosingRef.current = true;
+    clearSheetCloseTimer();
+
+    const panel = sheetPanelRef.current;
+    const backdrop = sheetBackdropRef.current;
+    if (panel) {
+      panel.style.animation = 'none';
+      panel.style.transition = `transform 220ms ${SLIDE_EASE}`;
+      panel.style.transform = 'translate3d(0, 100%, 0)';
+    }
+    if (backdrop) {
+      backdrop.style.animation = 'none';
+      backdrop.style.transition = 'opacity 200ms ease-out';
+      backdrop.style.opacity = '0';
+    }
+
+    sheetCloseTimerRef.current = window.setTimeout(() => {
+      sheetCloseTimerRef.current = null;
+      sheetClosingRef.current = false;
+      setOpenMenuAyat(null);
+    }, 225);
+  };
+
+  const handleSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (sheetClosingRef.current) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-sheet-close]')) return;
+
+    sheetDidDragRef.current = false;
+    sheetDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startTime: Date.now(),
+      lastY: event.clientY,
+      height: sheetPanelRef.current?.getBoundingClientRect().height ?? 240,
+      dragged: false,
+    };
+  };
+
+  const handleSheetPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || sheetClosingRef.current) return;
+
+    const dy = event.clientY - drag.startY;
+    drag.lastY = event.clientY;
+
+    if (!drag.dragged) {
+      if (Math.abs(dy) < 6) return;
+      drag.dragged = true;
+      sheetDidDragRef.current = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture unavailable
+      }
+      if (sheetPanelRef.current) sheetPanelRef.current.style.animation = 'none';
+      if (sheetBackdropRef.current) sheetBackdropRef.current.style.animation = 'none';
+    }
+
+    const offset = dy >= 0 ? dy : Math.max(-18, dy * 0.16);
+    const panel = sheetPanelRef.current;
+    const backdrop = sheetBackdropRef.current;
+    if (panel) {
+      panel.style.transition = 'none';
+      panel.style.transform = `translate3d(0, ${offset}px, 0)`;
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'none';
+      const progress = Math.max(0, Math.min(1, offset / Math.max(150, drag.height)));
+      backdrop.style.opacity = String(1 - progress);
+    }
+  };
+
+  const handleSheetPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    sheetDragRef.current = null;
+
+    if (!drag.dragged) return;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore if not captured
+    }
+
+    const dy = drag.lastY - drag.startY;
+    const elapsed = Math.max(1, Date.now() - drag.startTime);
+    const velocity = dy / elapsed;
+    const shouldClose = dy >= Math.max(60, drag.height * 0.28) || (dy >= 28 && velocity >= 0.35);
+
+    window.setTimeout(() => {
+      sheetDidDragRef.current = false;
+    }, 60);
+
+    if (shouldClose) {
+      dismissBottomSheetSmooth();
+    } else {
+      if (sheetPanelRef.current) {
+        sheetPanelRef.current.style.transition = `transform 220ms ${SLIDE_EASE}`;
+        sheetPanelRef.current.style.transform = 'translate3d(0, 0, 0)';
+      }
+      if (sheetBackdropRef.current) {
+        sheetBackdropRef.current.style.transition = 'opacity 200ms ease-out';
+        sheetBackdropRef.current.style.opacity = '1';
+      }
+    }
+  };
+
   // Escape closes bottom sheet & lock background scroll when bottom sheet is open
   useEffect(() => {
-    if (openMenuAyat === null) return;
+    if (openMenuAyat === null) {
+      sheetClosingRef.current = false;
+      sheetDragRef.current = null;
+      clearSheetCloseTimer();
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpenMenuAyat(null);
+        dismissBottomSheetSmooth();
       }
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      clearSheetCloseTimer();
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
@@ -316,6 +477,19 @@ export const SurahReaderView = memo(function SurahReaderView({
       window.clearTimeout(transitionTimerRef.current);
       transitionTimerRef.current = null;
     }
+    if (rafMoveRef.current !== null) {
+      window.cancelAnimationFrame(rafMoveRef.current);
+      rafMoveRef.current = null;
+    }
+    pendingDxRef.current = null;
+  };
+
+  const setLayersWillChange = (active: boolean) => {
+    const value = active ? 'transform' : 'auto';
+    if (currentPageRef.current) currentPageRef.current.style.willChange = value;
+    if (nextPanelRef.current) nextPanelRef.current.style.willChange = value;
+    if (prevPanelRef.current) prevPanelRef.current.style.willChange = value;
+    if (switcherTrackRef.current) switcherTrackRef.current.style.willChange = value;
   };
 
   const resetPagerLayersInstant = () => {
@@ -344,10 +518,16 @@ export const SurahReaderView = memo(function SurahReaderView({
       trackEl.style.transition = 'none';
       trackEl.style.transform = 'translate3d(0, 0, 0)';
     }
+    setLayersWillChange(false);
   };
 
-  // Reset pager transform atomically before browser paint whenever active surah swaps
+  // Reset pager layers & scroll position atomically BEFORE browser paint on surah swap
   useLayoutEffect(() => {
+    if (isPagerSwapRef.current) {
+      isPagerSwapRef.current = false;
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      lastScrollYRef.current = 0;
+    }
     resetPagerLayersInstant();
   }, [surah?.nomor]);
 
@@ -357,10 +537,18 @@ export const SurahReaderView = memo(function SurahReaderView({
 
   useEffect(() => {
     let cancelled = false;
+
+    // Skip redundant state churn when commitPagerSlide already swapped synchronously
+    if (lastCommittedSurahRef.current === surahNomor && surah?.nomor === surahNomor) {
+      loadNeighborPreviews(surah);
+      return;
+    }
+
     const cached = getCachedSurahWithTafsir(surahNomor);
     setOpenMenuAyat(null);
 
     if (cached) {
+      lastCommittedSurahRef.current = cached.surah.nomor;
       setSurah(cached.surah);
       setTafsirTahliliMap(cached.tafsirTahliliMap);
       setTafsirWajizMap(cached.tafsirWajizMap);
@@ -382,6 +570,7 @@ export const SurahReaderView = memo(function SurahReaderView({
     fetchSurahWithTafsir(surahNomor)
       .then((result) => {
         if (cancelled) return;
+        lastCommittedSurahRef.current = result.surah.nomor;
         setSurah(result.surah);
         setTafsirTahliliMap(result.tafsirTahliliMap);
         setTafsirWajizMap(result.tafsirWajizMap);
@@ -486,11 +675,11 @@ export const SurahReaderView = memo(function SurahReaderView({
   const syncPanelTopPadding = () => {
     const headerEl = document.querySelector('header');
     const switcherEl = document.querySelector('[data-surah-switcher]');
-    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 56;
-    const switcherHeight =
-      switcherVisible && switcherEl ? switcherEl.getBoundingClientRect().height : 0;
+    const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
+    const barBottom =
+      switcherVisible && switcherEl ? switcherEl.getBoundingClientRect().bottom : headerBottom;
     const extraPad = window.innerWidth >= 640 ? 32 : 24;
-    const padTop = `${Math.ceil(headerHeight + switcherHeight + extraPad)}px`;
+    const padTop = `${barBottom + extraPad}px`;
     if (nextPanelRef.current) nextPanelRef.current.style.paddingTop = padTop;
     if (prevPanelRef.current) prevPanelRef.current.style.paddingTop = padTop;
   };
@@ -518,13 +707,13 @@ export const SurahReaderView = memo(function SurahReaderView({
     if (trackEl) {
       const progress = width > 0 ? effectiveDx / width : 0;
       trackEl.style.transition = 'none';
-      trackEl.style.transform = `translate3d(${progress * 33.333}%, 0, 0)`;
+      trackEl.style.transform = `translate3d(${progress * 20}%, 0, 0)`;
     }
   };
 
   const cancelPagerGlide = (width: number) => {
     clearTransitionTimer();
-    const transition = `transform 240ms ${SLIDE_EASE}`;
+    const transition = `transform ${SLIDE_DURATION_MS - 30}ms ${SLIDE_EASE}`;
     if (currentPageRef.current) {
       currentPageRef.current.style.transition = transition;
       currentPageRef.current.style.transform = 'translate3d(0, 0, 0)';
@@ -544,17 +733,19 @@ export const SurahReaderView = memo(function SurahReaderView({
     transitionTimerRef.current = window.setTimeout(() => {
       if (nextPanelRef.current) nextPanelRef.current.style.visibility = 'hidden';
       if (prevPanelRef.current) prevPanelRef.current.style.visibility = 'hidden';
+      setLayersWillChange(false);
       transitionTimerRef.current = null;
-    }, 250);
+    }, SLIDE_DURATION_MS - 10);
   };
 
   const commitPagerSlide = (direction: 'next' | 'prev', targetNomor: number, width: number) => {
     clearTransitionTimer();
     isCommittingRef.current = true;
+    setLayersWillChange(true);
     syncPanelTopPadding();
 
     const targetCurrentX = direction === 'next' ? width : -width;
-    const transition = `transform 280ms ${SLIDE_EASE}`;
+    const transition = `transform ${SLIDE_DURATION_MS}ms ${SLIDE_EASE}`;
 
     if (currentPageRef.current) {
       currentPageRef.current.style.transition = transition;
@@ -572,13 +763,34 @@ export const SurahReaderView = memo(function SurahReaderView({
     }
     if (switcherTrackRef.current) {
       switcherTrackRef.current.style.transition = transition;
-      switcherTrackRef.current.style.transform = `translate3d(${direction === 'next' ? 33.333 : -33.333}%, 0, 0)`;
+      switcherTrackRef.current.style.transform = `translate3d(${direction === 'next' ? 20 : -20}%, 0, 0)`;
     }
 
+    // Wait until glide fully completes, then atomically swap surah + neighbors + scroll in one commit
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
+      const nextBundle = getCachedSurahWithTafsir(targetNomor);
+      isPagerSwapRef.current = true;
+
+      if (nextBundle) {
+        lastCommittedSurahRef.current = nextBundle.surah.nomor;
+        setSurah(nextBundle.surah);
+        setTafsirTahliliMap(nextBundle.tafsirTahliliMap);
+        setTafsirWajizMap(nextBundle.tafsirWajizMap);
+        setLoading(false);
+        setError(null);
+        setShowIntro(false);
+        setExpandedTafsir({});
+        setAyatTafsirTab({});
+        setOpenMenuAyat(null);
+        setSwitcherVisible(true);
+        const nRef = nextBundle.surah.suratSelanjutnya;
+        const pRef = nextBundle.surah.suratSebelumnya;
+        setNextDetail(nRef ? getCachedSurahWithTafsir(nRef.nomor)?.surah ?? null : null);
+        setPrevDetail(pRef ? getCachedSurahWithTafsir(pRef.nomor)?.surah ?? null : null);
+      }
       onSelectSurah(targetNomor);
-    }, 275);
+    }, SLIDE_DURATION_MS + 20);
   };
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
@@ -625,6 +837,7 @@ export const SurahReaderView = memo(function SurahReaderView({
       if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
         state.locked = 'horizontal';
         didSwipeRef.current = true;
+        setLayersWillChange(true);
         syncPanelTopPadding();
       } else {
         return;
@@ -633,11 +846,18 @@ export const SurahReaderView = memo(function SurahReaderView({
 
     // Mushaf direction: swipe right (dx > 0) pulls in LEFT next surah; swipe left (dx < 0) pulls in RIGHT prev surah
     const hasTarget = dx > 0 ? Boolean(surah.suratSelanjutnya) : Boolean(surah.suratSebelumnya);
-    const effectiveDx = hasTarget
+    pendingDxRef.current = hasTarget
       ? Math.max(-state.width, Math.min(state.width, dx))
-      : Math.max(-72, Math.min(72, dx * 0.22));
+      : Math.max(-64, Math.min(64, dx * 0.22));
 
-    applyPagerFrame(effectiveDx, state.width);
+    if (rafMoveRef.current === null) {
+      rafMoveRef.current = window.requestAnimationFrame(() => {
+        rafMoveRef.current = null;
+        if (pendingDxRef.current !== null) {
+          applyPagerFrame(pendingDxRef.current, state.width);
+        }
+      });
+    }
   };
 
   const handleTouchEnd = () => {
@@ -740,13 +960,21 @@ export const SurahReaderView = memo(function SurahReaderView({
     ? Boolean(expandedTafsir[activeMenuAyat.nomorAyat])
     : false;
 
+  const cachedList = getCachedSurahList();
+  const findSurahLabel = (nomor: number) => {
+    const item = cachedList?.find((s) => s.nomor === nomor);
+    return item ? `${item.nomor}. ${item.namaLatin}` : null;
+  };
+  const next2Label = surah.nomor + 2 <= 114 ? findSurahLabel(surah.nomor + 2) : null;
+  const prev2Label = surah.nomor - 2 >= 1 ? findSurahLabel(surah.nomor - 2) : null;
+
   return (
     <>
-      {/* Slim Auto-Hiding 3-Slot Sliding Surah Switcher (Next · Current · Previous) */}
+      {/* Slim Auto-Hiding 5-Slot Seamless Sliding Surah Ribbon (+2 · +1 · Current · -1 · -2) */}
       <nav
         aria-label="Navigasi surah"
         data-surah-switcher
-        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b overflow-hidden transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b overflow-hidden transition-[transform,opacity] duration-200 ease-out ${
           switcherVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none'
@@ -756,15 +984,27 @@ export const SurahReaderView = memo(function SurahReaderView({
           {/* Center Active Indicator Underline */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-24 sm:w-28 h-[2px] rounded-full bg-[#6B4423] dark:bg-emerald-400"
+            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-24 sm:w-28 h-[2px] rounded-full bg-[#6B4423] dark:bg-emerald-400 z-10"
           />
 
           <div
             ref={switcherTrackRef}
-            className="h-full flex items-center will-change-transform"
+            className="relative left-[-33.3333%] w-[166.6667%] h-full flex items-center"
           >
-            {/* Left Slot: Surah Setelahnya (Next) */}
-            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
+            {/* Slot 0 (offscreen left): Surah +2 */}
+            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+              {next2Label ? (
+                <span
+                  aria-hidden="true"
+                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
+                >
+                  {next2Label}
+                </span>
+              ) : null}
+            </div>
+
+            {/* Slot 1 (visible left): Surah Setelahnya (+1) */}
+            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
               {surah.suratSelanjutnya ? (
                 <button
                   type="button"
@@ -775,24 +1015,22 @@ export const SurahReaderView = memo(function SurahReaderView({
                       surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1
                     )
                   }
-                  className="max-w-full px-2 py-1 text-[11px] sm:text-xs font-medium rounded-lg text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors truncate tabular-nums"
+                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
                 >
                   {surah.suratSelanjutnya.nomor}. {surah.suratSelanjutnya.namaLatin}
                 </button>
-              ) : (
-                <div aria-hidden="true" />
-              )}
+              ) : null}
             </div>
 
-            {/* Center Slot: Surah Aktif (Current) */}
-            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
-              <span className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-bold text-[#6B4423] dark:text-emerald-300 truncate tabular-nums">
+            {/* Slot 2 (visible center): Surah Aktif */}
+            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+              <span className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-semibold text-[#6B4423] dark:text-emerald-300 truncate tabular-nums">
                 {surah.nomor}. {surah.namaLatin}
               </span>
             </div>
 
-            {/* Right Slot: Surah Sebelumnya (Previous) */}
-            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
+            {/* Slot 3 (visible right): Surah Sebelumnya (-1) */}
+            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
               {surah.suratSebelumnya ? (
                 <button
                   type="button"
@@ -803,24 +1041,38 @@ export const SurahReaderView = memo(function SurahReaderView({
                       surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1
                     )
                   }
-                  className="max-w-full px-2 py-1 text-[11px] sm:text-xs font-medium rounded-lg text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors truncate tabular-nums"
+                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
                 >
                   {surah.suratSebelumnya.nomor}. {surah.suratSebelumnya.namaLatin}
                 </button>
-              ) : (
-                <div aria-hidden="true" />
-              )}
+              ) : null}
+            </div>
+
+            {/* Slot 4 (offscreen right): Surah -2 */}
+            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+              {prev2Label ? (
+                <span
+                  aria-hidden="true"
+                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
+                >
+                  {prev2Label}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
       </nav>
 
-      {/* Side-by-Side Incoming Surah Preview Panels (Offscreen & hidden until dragged/clicked) */}
+      {/* Side-by-Side Incoming Surah Preview Panels (lightweight, offscreen until dragged/clicked) */}
       <div
         ref={nextPanelRef}
         aria-hidden="true"
-        style={{ visibility: 'hidden', transform: 'translate3d(-100%, 0, 0)' }}
-        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-r border-[#D6CEBE]/70 dark:border-white/10 shadow-2xl will-change-transform"
+        style={{
+          visibility: 'hidden',
+          transform: 'translate3d(-100%, 0, 0)',
+          contain: 'layout style paint',
+        }}
+        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-r border-[#D6CEBE]/70 dark:border-white/10"
       >
         {surah.suratSelanjutnya && (
           <SurahPreviewSheet
@@ -834,8 +1086,12 @@ export const SurahReaderView = memo(function SurahReaderView({
       <div
         ref={prevPanelRef}
         aria-hidden="true"
-        style={{ visibility: 'hidden', transform: 'translate3d(100%, 0, 0)' }}
-        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-l border-[#D6CEBE]/70 dark:border-white/10 shadow-2xl will-change-transform"
+        style={{
+          visibility: 'hidden',
+          transform: 'translate3d(100%, 0, 0)',
+          contain: 'layout style paint',
+        }}
+        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-l border-[#D6CEBE]/70 dark:border-white/10"
       >
         {surah.suratSebelumnya && (
           <SurahPreviewSheet
@@ -852,7 +1108,7 @@ export const SurahReaderView = memo(function SurahReaderView({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 space-y-5 will-change-transform"
+        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 space-y-5"
       >
 
       {/* Surah Masthead (flat, no glass) */}
@@ -869,7 +1125,7 @@ export const SurahReaderView = memo(function SurahReaderView({
           {surah.namaLatin}
         </h1>
 
-        <div className="mt-1.5 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+        <div className="mt-1.5 min-h-6 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
           <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{surah.arti}</span>
           <span aria-hidden="true">·</span>
           <span>{surah.tempatTurun}</span>
@@ -919,7 +1175,7 @@ export const SurahReaderView = memo(function SurahReaderView({
               </button>
             </div>
 
-            <div className="space-y-4 text-[14.5px] sm:text-[15px] text-[#292524] dark:text-[#DDD8CE] leading-[1.85]">
+            <div className="font-reading space-y-4 text-[15.5px] sm:text-[16px] text-[#292524] dark:text-[#DDD8CE] leading-[1.82]">
               {introParagraphs.map((para, idx) => (
                 <p key={idx}>{para}</p>
               ))}
@@ -939,12 +1195,12 @@ export const SurahReaderView = memo(function SurahReaderView({
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="text-xs italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[13px] italic text-[#6B4423] dark:text-emerald-300">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="text-xs text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[13px] text-[#6B6257] dark:text-[#9C968B]">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -1066,7 +1322,7 @@ export const SurahReaderView = memo(function SurahReaderView({
 
                 {/* Layer 2: Transliterasi Latin */}
                 {prefs.showLatin && (
-                  <p className="mt-3 sm:mt-4 mb-2 max-w-3xl text-sm sm:text-[15px] italic text-[#6B4423] dark:text-emerald-300 leading-relaxed">
+                  <p className="font-reading mt-3 sm:mt-4 mb-2 max-w-3xl text-[15px] sm:text-[16px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.72]">
                     {ayat.teksLatin.trim()}
                   </p>
                 )}
@@ -1074,7 +1330,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                 {/* Layer 3: Terjemahan Bahasa Indonesia */}
                 {prefs.showTranslation && (
                   <p
-                    className={`max-w-3xl text-[15px] sm:text-base text-[#1C1917] dark:text-[#EFECE6] leading-[1.7] ${
+                    className={`font-reading max-w-3xl text-[16px] sm:text-[17px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.75] ${
                       prefs.showLatin ? '' : 'mt-3 sm:mt-4'
                     }`}
                   >
@@ -1147,7 +1403,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                   </div>
 
                   {tafsirParagraphs.length > 0 ? (
-                    <div className="space-y-4 text-[14.5px] sm:text-[15.5px] text-[#24201C] dark:text-[#E2DDD3] leading-[1.9] max-w-prose">
+                    <div className="font-reading space-y-4 text-[15.5px] sm:text-[16.5px] text-[#24201C] dark:text-[#DFDBD2] leading-[1.85] max-w-prose">
                       {tafsirParagraphs.map((paragraph, pIdx) => (
                         <p key={pIdx}>{paragraph}</p>
                       ))}
@@ -1167,28 +1423,41 @@ export const SurahReaderView = memo(function SurahReaderView({
       </div>
       </div>
 
-      {/* Compact Bottom Sheet Menu for Selected Ayat */}
+      {/* Compact Bottom Sheet Menu for Selected Ayat (drag down with touch or mouse to dismiss) */}
       {activeMenuAyat && (
         <div
+          ref={sheetBackdropRef}
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 dark:bg-black/45 backdrop-blur-[2px] bottom-sheet-backdrop-enter"
-          onClick={() => setOpenMenuAyat(null)}
+          onClick={dismissBottomSheetSmooth}
         >
           <div
+            ref={sheetPanelRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="ayat-sheet-title"
             data-ayat-menu
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-[22px] ios-glass-bar border-t sm:border-x shadow-2xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bottom-sheet-enter"
+            onPointerDown={handleSheetPointerDown}
+            onPointerMove={handleSheetPointerMove}
+            onPointerUp={handleSheetPointerUp}
+            onPointerCancel={handleSheetPointerUp}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (sheetDidDragRef.current) {
+                e.preventDefault();
+              }
+            }}
+            className="w-full sm:max-w-sm rounded-t-[22px] ios-glass-bar border-t sm:border-x shadow-2xl px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bottom-sheet-enter touch-none select-none"
           >
             {/* Slim Grab Handle */}
             <div
               aria-hidden="true"
-              className="w-8 h-1 rounded-full bg-[#B5AA98]/75 dark:bg-white/25 mx-auto mb-1.5"
-            />
+              className="py-1 -mt-1 mb-0.5 cursor-grab active:cursor-grabbing"
+            >
+              <div className="w-9 h-1 rounded-full bg-[#B5AA98]/80 dark:bg-white/25 mx-auto" />
+            </div>
 
             {/* Compact Sheet Header */}
-            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 border-b border-[#D6CEBE]/55 dark:border-white/10">
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5 border-b border-[#D6CEBE]/55 dark:border-white/10 cursor-grab active:cursor-grabbing">
               <h2
                 id="ayat-sheet-title"
                 className="text-xs sm:text-sm font-semibold text-[#575047] dark:text-[#C8C2B8] tabular-nums truncate"
@@ -1197,9 +1466,10 @@ export const SurahReaderView = memo(function SurahReaderView({
               </h2>
               <button
                 type="button"
-                onClick={() => setOpenMenuAyat(null)}
+                data-sheet-close
+                onClick={dismissBottomSheetSmooth}
                 aria-label="Tutup menu ayat"
-                className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1210,8 +1480,9 @@ export const SurahReaderView = memo(function SurahReaderView({
               <button
                 type="button"
                 onClick={() => {
+                  if (sheetDidDragRef.current) return;
                   onPlayAyatAudio(surah, activeMenuAyat);
-                  setOpenMenuAyat(null);
+                  dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-semibold text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
@@ -1222,9 +1493,10 @@ export const SurahReaderView = memo(function SurahReaderView({
               <button
                 type="button"
                 onClick={() => {
+                  if (sheetDidDragRef.current) return;
                   onToggleBookmark(surah, activeMenuAyat);
                   onSetLastRead(surah, activeMenuAyat.nomorAyat);
-                  setOpenMenuAyat(null);
+                  dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
@@ -1240,8 +1512,9 @@ export const SurahReaderView = memo(function SurahReaderView({
                 <button
                   type="button"
                   onClick={() => {
+                    if (sheetDidDragRef.current) return;
                     handleToggleTafsir(activeMenuAyat.nomorAyat);
-                    setOpenMenuAyat(null);
+                    dismissBottomSheetSmooth();
                   }}
                   className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
                 >
@@ -1253,8 +1526,9 @@ export const SurahReaderView = memo(function SurahReaderView({
               <button
                 type="button"
                 onClick={() => {
+                  if (sheetDidDragRef.current) return;
                   handleCopyAyat(surah, activeMenuAyat);
-                  setOpenMenuAyat(null);
+                  dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >

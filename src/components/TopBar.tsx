@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowRight, CornerDownRight, MoreVertical, Search, Settings, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, MoreVertical, Search, Settings, X } from 'lucide-react';
 import type { SmartSearchMatch } from '../utils/smartSearch';
 
 export type ActivePage = 'catalog' | 'reader' | 'settings';
@@ -43,13 +43,10 @@ export function TopBar({
 }: TopBarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const [jumpInput, setJumpInput] = useState('');
-  const [jumpError, setJumpError] = useState<string | null>(null);
   const [phraseIndex, setPhraseIndex] = useState(0);
   const [charCount, setCharCount] = useState<number>(BRAND_PHRASES[0].length);
   const [isDeleting, setIsDeleting] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const jumpInputRef = useRef<HTMLInputElement | null>(null);
 
   const isReadingSurah = activePage === 'reader' && Boolean(activeSurahName);
 
@@ -98,14 +95,7 @@ export function TopBar({
       return () => window.clearTimeout(timer);
     }
     setHighlightedIndex(-1);
-    setJumpInput('');
-    setJumpError(null);
   }, [searchOpen]);
-
-  useEffect(() => {
-    setJumpInput('');
-    setJumpError(null);
-  }, [activeSurahName, activeSurahTotalAyat]);
 
   useEffect(() => {
     setHighlightedIndex(-1);
@@ -161,26 +151,9 @@ export function TopBar({
   const canJumpAyat =
     activePage === 'reader' && typeof activeSurahTotalAyat === 'number' && activeSurahTotalAyat > 0 && Boolean(onJumpToAyat);
 
-  const handleJumpSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canJumpAyat || !activeSurahTotalAyat || !onJumpToAyat) return;
-
-    const parsed = Number.parseInt(jumpInput.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed < 1 || parsed > activeSurahTotalAyat) {
-      setJumpError(`Masukkan ayat 1 sampai ${activeSurahTotalAyat}.`);
-      jumpInputRef.current?.focus();
-      return;
-    }
-
-    jumpInputRef.current?.blur();
-    setJumpInput('');
-    setJumpError(null);
-    onJumpToAyat(parsed);
-  };
-
   const hasQuery = searchQuery.trim().length > 0;
-  const searchOpenLabel = canJumpAyat ? 'Tutup pencarian dan loncat ayat' : 'Tutup pencarian surah';
-  const searchClosedLabel = canJumpAyat ? 'Cari surah atau loncat ayat' : 'Cari surah';
+  const searchOpenLabel = canJumpAyat ? 'Tutup pencarian dan lompat ayat' : 'Tutup pencarian surah';
+  const searchClosedLabel = canJumpAyat ? 'Cari surah atau lompat ayat' : 'Cari surah';
 
   return (
     <header className="sticky top-0 z-30 ios-glass-bar border-b">
@@ -318,13 +291,13 @@ export function TopBar({
       {/* Expandable Glass Smart Search Bar with Enter Submit + Live Suggestions */}
       {searchOpen && (
         <div className="border-t border-[#D6CEBE]/50 dark:border-white/10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2">
             <div className="relative max-w-2xl mx-auto">
-              <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
-                <div className="relative flex-1">
+              <div className="flex items-center gap-1.5">
+                <form onSubmit={handleFormSubmit} className="relative flex-1 min-w-0">
                   <Search
                     aria-hidden="true"
-                    className="w-4 h-4 text-[#575047] dark:text-[#A8A298] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-[#575047] dark:text-[#A8A298] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   />
                   <input
                     ref={searchInputRef}
@@ -333,9 +306,13 @@ export function TopBar({
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
                     onKeyDown={handleInputKeyDown}
-                    placeholder="Cari surah, arti, topik, atau ayat (mis. gua, rezeki, 2:255)"
+                    placeholder={
+                      canJumpAyat
+                        ? 'Cari surah / ayat...'
+                        : 'Cari surah, arti, topik, atau 2:255'
+                    }
                     aria-label="Cari surah atau ayat"
-                    className="w-full pl-10 pr-10 py-2 min-h-[42px] text-sm font-medium ios-glass-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#787066] dark:placeholder:text-[#8E887E] rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-500"
+                    className="w-full pl-9 pr-8 py-1.5 min-h-[40px] text-sm font-medium ios-glass-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#787066] dark:placeholder:text-[#8E887E] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-500"
                   />
                   {hasQuery && (
                     <button
@@ -345,95 +322,76 @@ export function TopBar({
                         searchInputRef.current?.focus();
                       }}
                       aria-label="Hapus kata kunci"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6B6257] hover:text-[#1C1917] dark:text-[#9C968B] dark:hover:text-[#EFECE6]"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#6B6257] hover:text-[#1C1917] dark:text-[#9C968B] dark:hover:text-[#EFECE6]"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   )}
-                </div>
+                </form>
 
-                <button
-                  type="submit"
-                  className="px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl shadow-xs transition-all active:scale-[0.985] whitespace-nowrap shrink-0"
-                >
-                  Cari
-                </button>
+                {canJumpAyat && activeSurahTotalAyat && onJumpToAyat ? (
+                  <div className="relative shrink-0">
+                    <select
+                      id="topbar-jump-ayat"
+                      defaultValue=""
+                      onChange={(e) => {
+                        const parsed = Number.parseInt(e.target.value, 10);
+                        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= activeSurahTotalAyat) {
+                          e.currentTarget.value = '';
+                          e.currentTarget.blur();
+                          onJumpToAyat(parsed);
+                        }
+                      }}
+                      title={`Lompat ke nomor ayat (1–${activeSurahTotalAyat})`}
+                      aria-label={`Lompat ke nomor ayat surah ${activeSurahName ?? ''} dari 1 sampai ${activeSurahTotalAyat}`}
+                      className="appearance-none w-[124px] sm:w-[144px] pl-2.5 pr-7 py-1.5 min-h-[40px] text-xs sm:text-sm font-medium tabular-nums ios-glass-inset text-[#1C1917] dark:text-[#EFECE6] rounded-xl cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-500"
+                    >
+                      <option value="" disabled className="bg-[#F8F4EC] text-[#575047] dark:bg-[#141A17] dark:text-[#A8A298]">
+                        Lompat ayat
+                      </option>
+                      <optgroup
+                        label={`Lompat ayat (1–${activeSurahTotalAyat})`}
+                        className="bg-[#F8F4EC] text-[#1C1917] dark:bg-[#141A17] dark:text-[#EFECE6]"
+                      >
+                        {Array.from({ length: activeSurahTotalAyat }, (_, i) => i + 1).map((num) => (
+                          <option
+                            key={num}
+                            value={num}
+                            className="bg-[#F8F4EC] text-[#1C1917] dark:bg-[#141A17] dark:text-[#EFECE6]"
+                          >
+                            Ayat {num}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      searchInputRef.current?.blur();
+                      onSubmitSearch();
+                    }}
+                    className="px-3.5 py-1.5 min-h-[40px] text-xs font-semibold text-white bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl shadow-xs transition-all active:scale-[0.985] whitespace-nowrap shrink-0"
+                  >
+                    Cari
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={onCloseSearch}
                   aria-label="Tutup kolom pencarian"
-                  className="px-2.5 py-2 min-h-[42px] text-xs font-medium text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] rounded-xl transition-colors whitespace-nowrap shrink-0"
+                  title="Tutup"
+                  className="inline-flex items-center justify-center w-8 min-h-[40px] text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] rounded-xl transition-colors shrink-0"
                 >
-                  Tutup
+                  <X className="w-4 h-4" />
                 </button>
-              </form>
-
-              {canJumpAyat && activeSurahTotalAyat && (
-                <div className="mt-2.5 pt-2.5 border-t border-[#D6CEBE]/45 dark:border-white/10">
-                  <form
-                    onSubmit={handleJumpSubmit}
-                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2"
-                  >
-                    <label
-                      htmlFor="topbar-jump-ayat"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#575047] dark:text-[#A8A298] min-w-0"
-                    >
-                      <CornerDownRight
-                        aria-hidden="true"
-                        className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-400 shrink-0"
-                      />
-                      <span className="truncate">
-                        Loncat ayat{activeSurahName ? ` ${activeSurahName}` : ''}{' '}
-                        <span className="text-[#787066] dark:text-[#8E887E] tabular-nums">
-                          (1–{activeSurahTotalAyat})
-                        </span>
-                      </span>
-                    </label>
-
-                    <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                      <input
-                        id="topbar-jump-ayat"
-                        ref={jumpInputRef}
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        enterKeyHint="go"
-                        autoComplete="off"
-                        value={jumpInput}
-                        onChange={(e) => {
-                          const digitsOnly = e.target.value.replace(/\D/g, '');
-                          setJumpInput(digitsOnly);
-                          if (jumpError) setJumpError(null);
-                        }}
-                        placeholder={`No. ayat (1–${activeSurahTotalAyat})`}
-                        aria-invalid={Boolean(jumpError)}
-                        aria-describedby={jumpError ? 'topbar-jump-ayat-error' : undefined}
-                        className={`flex-1 sm:w-36 px-3 py-1.5 min-h-[38px] text-sm font-medium tabular-nums ios-glass-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#787066] dark:placeholder:text-[#8E887E] rounded-xl focus:outline-none focus:ring-2 ${
-                          jumpError
-                            ? 'ring-1 ring-red-500/70 focus:ring-red-500'
-                            : 'focus:ring-[#6B4423] dark:focus:ring-emerald-500'
-                        }`}
-                      />
-                      <button
-                        type="submit"
-                        className="px-3.5 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-xl shadow-xs transition-all active:scale-[0.985] whitespace-nowrap shrink-0"
-                      >
-                        Loncat
-                      </button>
-                    </div>
-                  </form>
-                  {jumpError && (
-                    <p
-                      id="topbar-jump-ayat-error"
-                      role="alert"
-                      className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-400"
-                    >
-                      {jumpError}
-                    </p>
-                  )}
-                </div>
-              )}
+              </div>
 
               {/* Smart Live Quick-Match Glass Dropdown */}
               {hasQuery && quickResults.length > 0 && (

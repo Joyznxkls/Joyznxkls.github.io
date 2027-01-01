@@ -15,7 +15,7 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'Tenda Berbagi Kasih',
+          name: 'AL-Quran - Tenda Berbagi Kasih',
           short_name: 'Tenda Berbagi Kasih',
           description:
             "Al-Qur'an digital 30 juz dengan Arab tajwid warna, transliterasi Latin, terjemahan Indonesia, tafsir Wajiz & Tahlili, serta audio murottal.",
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
@@ -130,6 +131,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+              return 'firebase-vendor';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

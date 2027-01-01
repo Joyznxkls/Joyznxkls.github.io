@@ -28,14 +28,27 @@ import type {
 } from './types/quran';
 import {
   clearLastRead,
+  clearSyncUsername,
   DEFAULT_PREFS,
   loadBookmarks,
   loadLastRead,
   loadPreferences,
+  loadSyncUsername,
   saveBookmarks,
   saveLastRead,
   savePreferences,
+  saveSyncUsername,
 } from './utils/storage';
+import {
+  computeSyncFingerprint,
+  connectOrCreateSyncProfile,
+  deleteSyncProfile,
+  extractBookmarkRefs,
+  formatFriendlySyncError,
+  pullSyncProfile,
+  pushSyncProfile,
+  type SyncPayload,
+} from './services/syncService';
 import { runSmartSurahSearch } from './utils/smartSearch';
 
 export default function App() {
@@ -62,6 +75,26 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => loadBookmarks());
   const [lastRead, setLastRead] = useState<LastReadState | null>(() => loadLastRead());
 
+  // Optional username-only cloud sync state (kept strictly inside Catatan Cookie & Privasi)
+  const [syncUsername, setSyncUsername] = useState<string | null>(() => loadSyncUsername());
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<{
+    type: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const syncReadyRef = useRef(false);
+  const lastSyncedFingerprintRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const activePageRef = useRef<ActivePage>(activePage);
+  const prefsRef = useRef(prefs);
+  const lastReadRef = useRef(lastRead);
+  const bookmarksRef = useRef(bookmarks);
+  activePageRef.current = activePage;
+  prefsRef.current = prefs;
+  lastReadRef.current = lastRead;
+  bookmarksRef.current = bookmarks;
+
   // Audio playback state
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [activeTrack, setActiveTrack] = useState<ActiveAudioTrack | null>(null);
@@ -79,6 +112,291 @@ export default function App() {
     }
     savePreferences(prefs);
   }, [prefs]);
+
+  const hydrateMissingBookmarkRefs = useCallback(async (refs: string[]) => {
+    const existingIds = new Set(bookmarksRef.current.map((b) => b.id));
+    const missingBySurah = new Map<number, number[]>();
+
+    for (const ref of refs) {
+      if (existingIds.has(ref)) continue;
+      const [sStr, aStr] = ref.split(':');
+      const surahNum = Number(sStr);
+      const ayatNum = Number(aStr);
+      if (
+        !Number.isInteger(surahNum) ||
+        surahNum < 1 ||
+        surahNum > 114 ||
+        !Number.isInteger(ayatNum) ||
+        ayatNum < 1 ||
+        ayatNum > 286
+      ) {
+        continue;
+      }
+      const list = missingBySurah.get(surahNum) ?? [];
+      list.push(ayatNum);
+      missingBySurah.set(surahNum, list);
+    }
+
+    if (missingBySurah.size === 0) return;
+
+    const restored: BookmarkItem[] = [];
+    for (const [surahNum, ayatNums] of missingBySurah.entries()) {
+      try {
+        const { surah } = await fetchSurahWithTafsir(surahNum);
+        for (const ayatNum of ayatNums) {
+          const ayat = surah.ayat.find((a) => a.nomorAyat === ayatNum);
+          if (!ayat) continue;
+          restored.push({
+            id: `${surah.nomor}:${ayat.nomorAyat}`,
+            surahNomor: surah.nomor,
+            surahName: surah.namaLatin,
+            surahArabic: surah.nama,
+            ayatNomor: ayat.nomorAyat,
+            teksArab: ayat.teksArab,
+            teksLatin: ayat.teksLatin.trim(),
+            teksIndonesia: ayat.teksIndonesia.trim(),
+            savedAt: Date.now(),
+          });
+        }
+      } catch {
+        // Ignore individual surah fetch errors when offline
+      }
+    }
+
+    if (restored.length === 0) return;
+    setBookmarks((prev) => {
+      const seen = new Set(prev.map((b) => b.id));
+      const merged = [...prev];
+      for (const item of restored) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      saveBookmarks(merged);
+      return merged;
+    });
+  }, []);
+
+  const applyRemoteSyncData = useCallback(
+    (remote: SyncPayload, mode: 'boot' | 'manual' | 'connect') => {
+      setPrefs(remote.prefs);
+      savePreferences(remote.prefs);
+
+      const localLR = lastReadRef.current;
+      let resolvedLR = localLR;
+      if (mode === 'boot') {
+        if (remote.lastRead && (!localLR || remote.lastRead.updatedAt >= localLR.updatedAt)) {
+          resolvedLR = remote.lastRead;
+          setLastRead(remote.lastRead);
+          saveLastRead(remote.lastRead);
+          if (activePageRef.current === 'catalog') {
+            setSelectedSurah(remote.lastRead.surahNomor);
+          }
+        }
+      } else if (remote.lastRead) {
+        resolvedLR = remote.lastRead;
+        setLastRead(remote.lastRead);
+        saveLastRead(remote.lastRead);
+        if (activePageRef.current !== 'reader') {
+          setSelectedSurah(remote.lastRead.surahNomor);
+        }
+      }
+
+      const localRefs = extractBookmarkRefs(bookmarksRef.current);
+      const mergedRefs = Array.from(new Set([...remote.bookmarkRefs, ...localRefs])).slice(0, 40);
+      lastSyncedFingerprintRef.current = computeSyncFingerprint(
+        remote.prefs,
+        resolvedLR,
+        remote.bookmarkRefs
+      );
+      setLastSyncedAt(Date.now());
+      void hydrateMissingBookmarkRefs(mergedRefs);
+    },
+    [hydrateMissingBookmarkRefs]
+  );
+
+  // Silent one-time cloud pull on boot if user previously enabled username sync
+  useEffect(() => {
+    const savedUser = loadSyncUsername();
+    if (!savedUser) {
+      syncReadyRef.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    setSyncBusy(true);
+    pullSyncProfile(savedUser)
+      .then((remote) => {
+        if (cancelled) return;
+        if (remote) {
+          applyRemoteSyncData(remote, 'boot');
+        } else {
+          lastSyncedFingerprintRef.current = null;
+        }
+        syncReadyRef.current = true;
+        setSyncBusy(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        syncReadyRef.current = true;
+        setSyncBusy(false);
+        setSyncMessage({ type: 'error', text: formatFriendlySyncError(error) });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyRemoteSyncData]);
+
+  // Debounced quota-efficient cloud push whenever prefs, lastRead, or bookmarks actually change
+  useEffect(() => {
+    if (!syncUsername || !syncReadyRef.current) return;
+    const refs = extractBookmarkRefs(bookmarks);
+    const fingerprint = computeSyncFingerprint(prefs, lastRead, refs);
+    if (fingerprint === lastSyncedFingerprintRef.current) return;
+
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      const targetUser = syncUsername;
+      const payload: SyncPayload = { prefs, lastRead, bookmarkRefs: refs };
+      setSyncBusy(true);
+      pushSyncProfile(targetUser, payload)
+        .then(() => {
+          lastSyncedFingerprintRef.current = fingerprint;
+          setLastSyncedAt(Date.now());
+          setSyncBusy(false);
+        })
+        .catch((error: unknown) => {
+          setSyncBusy(false);
+          setSyncMessage({ type: 'error', text: formatFriendlySyncError(error) });
+        });
+    }, 2500);
+
+    return () => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [syncUsername, prefs, lastRead, bookmarks]);
+
+  const handleConnectSync = useCallback(
+    async (rawUsername: string) => {
+      setSyncBusy(true);
+      setSyncMessage(null);
+      const localPayload: SyncPayload = {
+        prefs: prefsRef.current,
+        lastRead: lastReadRef.current,
+        bookmarkRefs: extractBookmarkRefs(bookmarksRef.current),
+      };
+      try {
+        const result = await connectOrCreateSyncProfile(rawUsername, localPayload);
+        const normalized = rawUsername.trim().toLowerCase().replace(/\s+/g, '_');
+        saveSyncUsername(normalized);
+        syncReadyRef.current = true;
+        setSyncUsername(normalized);
+        if (result.mode === 'loaded') {
+          applyRemoteSyncData(result.data, 'connect');
+          setSyncMessage({
+            type: 'success',
+            text: `Berhasil terhubung ke @${normalized}. Pengaturan & bacaan terakhir dimuat dari cloud.`,
+          });
+        } else {
+          lastSyncedFingerprintRef.current = computeSyncFingerprint(
+            result.data.prefs,
+            result.data.lastRead,
+            result.data.bookmarkRefs
+          );
+          setLastSyncedAt(Date.now());
+          setSyncMessage({
+            type: 'success',
+            text: `Username @${normalized} dibuat. Data pengaturan & bacaan terakhir sekarang tersimpan di cloud.`,
+          });
+        }
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        const isValidation =
+          msg.includes('Username') || msg.includes('Gunakan huruf kecil') || msg.includes('Masukkan');
+        setSyncMessage({
+          type: 'error',
+          text: isValidation ? msg : formatFriendlySyncError(error),
+        });
+      } finally {
+        setSyncBusy(false);
+      }
+    },
+    [applyRemoteSyncData]
+  );
+
+  const handlePullSync = useCallback(async () => {
+    if (!syncUsername) return;
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const remote = await pullSyncProfile(syncUsername);
+      if (remote) {
+        applyRemoteSyncData(remote, 'manual');
+        setSyncMessage({
+          type: 'success',
+          text: `Data terbaru dari @${syncUsername} berhasil dimuat.`,
+        });
+      } else {
+        setSyncMessage({
+          type: 'info',
+          text: 'Data cloud untuk username ini belum ada atau sudah dihapus.',
+        });
+      }
+    } catch (error: unknown) {
+      setSyncMessage({ type: 'error', text: formatFriendlySyncError(error) });
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [syncUsername, applyRemoteSyncData]);
+
+  const handleDisconnectSync = useCallback(() => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    clearSyncUsername();
+    setSyncUsername(null);
+    lastSyncedFingerprintRef.current = null;
+    setLastSyncedAt(null);
+    setSyncMessage({
+      type: 'info',
+      text: 'Tautan dilepas dari perangkat ini. Data di cloud tetap tersimpan jika ingin dihubungkan lagi.',
+    });
+  }, []);
+
+  const handleDeleteCloudSync = useCallback(async () => {
+    if (!syncUsername) return;
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      await deleteSyncProfile(syncUsername);
+      clearSyncUsername();
+      setSyncUsername(null);
+      lastSyncedFingerprintRef.current = null;
+      setLastSyncedAt(null);
+      setSyncMessage({
+        type: 'success',
+        text: 'Data sinkronisasi di cloud berhasil dihapus permanen. Pengaturan lokal tetap aman.',
+      });
+    } catch (error: unknown) {
+      setSyncMessage({ type: 'error', text: formatFriendlySyncError(error) });
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [syncUsername]);
 
   // Fetch 114 surahs for catalog & prefetch Al-Fatihah + last read surah silently
   useEffect(() => {
@@ -519,6 +837,15 @@ export default function App() {
             onUpdatePrefs={updatePrefs}
             onResetPrefs={() => setPrefs(DEFAULT_PREFS)}
             onOpenReader={() => navigateToPage('reader')}
+            syncUsername={syncUsername}
+            syncBusy={syncBusy}
+            syncMessage={syncMessage}
+            lastSyncedAt={lastSyncedAt}
+            onConnectSync={(u) => void handleConnectSync(u)}
+            onPullSync={() => void handlePullSync()}
+            onDisconnectSync={handleDisconnectSync}
+            onDeleteCloudSync={() => void handleDeleteCloudSync()}
+            onClearSyncMessage={() => setSyncMessage(null)}
           />
         )}
       </main>

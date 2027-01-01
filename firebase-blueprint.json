@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "SyncPrefs": {
+      "title": "SyncPrefs",
+      "description": "Compact reader display and audio preferences synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "showLatin": {
+          "type": "boolean",
+          "description": "Show Latin transliteration below Arabic verse."
+        },
+        "showTranslation": {
+          "type": "boolean",
+          "description": "Show Indonesian translation."
+        },
+        "enableTafsir": {
+          "type": "boolean",
+          "description": "Enable per-verse tafsir controls."
+        },
+        "enableTajwid": {
+          "type": "boolean",
+          "description": "Enable color-coded Tajwid highlighting."
+        },
+        "tafsirType": {
+          "type": "string",
+          "enum": ["wajiz", "tahlili"],
+          "description": "Default tafsir edition."
+        },
+        "arabicFontSize": {
+          "type": "integer",
+          "description": "Arabic font size in pixels (24 to 52)."
+        },
+        "qari": {
+          "type": "string",
+          "enum": ["01", "02", "03", "04", "05", "06"],
+          "description": "Selected murottal reciter code."
+        },
+        "audioPlaybackRate": {
+          "type": "number",
+          "enum": [0.8, 1, 1.5],
+          "description": "Audio playback speed multiplier."
+        },
+        "audioAutoAdvance": {
+          "type": "boolean",
+          "description": "Automatically advance audio to the next verse."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Preferred visual theme."
+        }
+      },
+      "required": [
+        "showLatin",
+        "showTranslation",
+        "enableTafsir",
+        "enableTajwid",
+        "tafsirType",
+        "arabicFontSize",
+        "qari",
+        "audioPlaybackRate",
+        "audioAutoAdvance",
+        "theme"
+      ]
+    },
+    "SyncLastRead": {
+      "title": "SyncLastRead",
+      "description": "Compact reference to the last surah and verse read.",
+      "type": "object",
+      "properties": {
+        "surahNomor": {
+          "type": "integer",
+          "description": "Surah number (1 to 114)."
+        },
+        "surahName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Latin name of the surah."
+        },
+        "surahArabic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Arabic name of the surah."
+        },
+        "ayatNomor": {
+          "type": "integer",
+          "description": "Verse number within the surah (1 to 286)."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Client epoch milliseconds when last read was updated, used for last-write-wins merge."
+        }
+      },
+      "required": [
+        "surahNomor",
+        "surahName",
+        "surahArabic",
+        "ayatNomor",
+        "updatedAtMs"
+      ]
+    },
+    "SyncProfile": {
+      "title": "SyncProfile",
+      "description": "Privacy-first cross-device sync profile keyed by a unique username with zero PII (no email, no phone number, no full verse text).",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9_-]{2,23}$",
+          "description": "Unique lowercase username identifier matching document ID."
+        },
+        "prefs": {
+          "type": "object",
+          "$ref": "#/entities/SyncPrefs",
+          "description": "User reading preferences."
+        },
+        "lastRead": {
+          "type": "object",
+          "$ref": "#/entities/SyncLastRead",
+          "description": "Nullable last-read surah and verse reference."
+        },
+        "bookmarkRefs": {
+          "type": "array",
+          "description": "Compact list of up to 40 verse references formatted as surah:ayat (e.g. 2:255)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "username",
+        "prefs",
+        "lastRead",
+        "bookmarkRefs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/syncProfiles/{username}": {
+      "schema": { "$ref": "#/entities/SyncProfile" },
+      "description": "Compact single-document cross-device sync profile keyed strictly by a validated unique username without email, phone, or PII. Listing is disabled to prevent username scraping."
+    }
+  }
+}
