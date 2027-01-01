@@ -1,8 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import {
   AlertCircle,
-  ArrowLeft,
-  ArrowRight,
   Bookmark,
   BookOpenText,
   Check,
@@ -28,9 +26,13 @@ import type {
   LastReadState,
   ReadingPreferences,
   SurahDetail,
+  SurahRef,
   TafsirType,
 } from '../types/quran';
 import type { ActiveAudioTrack } from './AudioPlayerBar';
+
+const SLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const PREVIEW_AYAT_LIMIT = 10;
 
 interface SurahReaderViewProps {
   surahNomor: number;
@@ -47,6 +49,113 @@ interface SurahReaderViewProps {
   isAudioPlaying: boolean;
   onPlayAyatAudio: (surah: SurahDetail, ayat: AyatItem) => void;
 }
+
+const SurahPreviewSheet = memo(function SurahPreviewSheet({
+  neighbor,
+  detail,
+  prefs,
+}: {
+  neighbor: SurahRef;
+  detail: SurahDetail | null;
+  prefs: ReadingPreferences;
+}) {
+  const previewAyat = detail ? detail.ayat.slice(0, PREVIEW_AYAT_LIMIT) : [];
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+      <section className="px-2 pt-3 pb-1 sm:pt-5 sm:pb-2 text-center">
+        <p
+          aria-label={neighbor.nama}
+          dir="ltr"
+          className="font-surah-name text-[52px] sm:text-[64px] text-[#6B4423] dark:text-emerald-300 leading-[1.2] select-none"
+        >
+          {String(neighbor.nomor).padStart(3, '0')}
+        </p>
+        <h2 className="mt-1.5 text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance">
+          {neighbor.namaLatin}
+        </h2>
+        <div className="mt-1.5 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+          {detail ? (
+            <>
+              <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{detail.arti}</span>
+              <span aria-hidden="true">·</span>
+              <span>{detail.tempatTurun}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span>{neighbor.jumlahAyat} Ayat</span>
+        </div>
+      </section>
+
+      {neighbor.nomor !== 1 && neighbor.nomor !== 9 && (
+        <div className="px-4 pt-2 pb-5 sm:pt-3 sm:pb-6 text-center space-y-2">
+          <p
+            lang="ar"
+            dir="rtl"
+            className="font-arabic text-3xl sm:text-4xl text-[#1C1917] dark:text-[#EFECE6] leading-loose"
+          >
+            بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
+          </p>
+          {prefs.showLatin && (
+            <p className="text-xs italic text-[#6B4423] dark:text-emerald-300">
+              Bismillāhir-raḥmānir-raḥīm(i).
+            </p>
+          )}
+          {prefs.showTranslation && (
+            <p className="text-xs text-[#6B6257] dark:text-[#9C968B]">
+              Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
+            </p>
+          )}
+        </div>
+      )}
+
+      {previewAyat.length > 0 ? (
+        <div className="divide-y divide-[#D6CEBE]/80 dark:divide-white/10 border-y border-[#D6CEBE]/80 dark:border-white/10">
+          {previewAyat.map((ayat) => (
+            <div key={ayat.nomorAyat} className="py-5 sm:py-6 px-1 sm:px-3">
+              <div className="flex items-start justify-between gap-2 sm:gap-4">
+                <div className="w-9 h-9 -ml-2 mt-1 shrink-0 flex items-center justify-center text-[#575047]/60 dark:text-[#A8A298]/60">
+                  <MoreVertical className="w-4 h-4" />
+                </div>
+                <p
+                  lang="ar"
+                  dir="rtl"
+                  style={{ fontSize: `${prefs.arabicFontSize}px` }}
+                  className="flex-1 min-w-0 font-arabic text-right text-[#1C1917] dark:text-[#F5F2EB] leading-[2.25]"
+                >
+                  <TajwidText text={ayat.teksArab} enabled={prefs.enableTajwid} />{' '}
+                  <span className="inline-block text-[#855E2A] dark:text-amber-400 select-none text-[0.82em] mx-1">
+                    ﴿{toArabicIndic(ayat.nomorAyat)}﴾
+                  </span>
+                </p>
+              </div>
+              {prefs.showLatin && (
+                <p className="mt-3 sm:mt-4 mb-2 max-w-3xl text-sm sm:text-[15px] italic text-[#6B4423] dark:text-emerald-300 leading-relaxed">
+                  {ayat.teksLatin.trim()}
+                </p>
+              )}
+              {prefs.showTranslation && (
+                <p
+                  className={`max-w-3xl text-[15px] sm:text-base text-[#1C1917] dark:text-[#EFECE6] leading-[1.7] ${
+                    prefs.showLatin ? '' : 'mt-3 sm:mt-4'
+                  }`}
+                >
+                  {ayat.teksIndonesia.trim()}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-4 py-4">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="h-28 rounded-2xl bg-[#E4DDD0]/45 dark:bg-white/[0.05]" />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
 
 export const SurahReaderView = memo(function SurahReaderView({
   surahNomor,
@@ -81,33 +190,75 @@ export const SurahReaderView = memo(function SurahReaderView({
   const [copiedAyat, setCopiedAyat] = useState<number | null>(null);
   const [openMenuAyat, setOpenMenuAyat] = useState<number | null>(null);
   const [switcherVisible, setSwitcherVisible] = useState(true);
-  const [swipeHint, setSwipeHint] = useState<{
-    direction: 'next' | 'prev';
-    name: string;
-    ready: boolean;
-  } | null>(null);
+  const [nextDetail, setNextDetail] = useState<SurahDetail | null>(() => {
+    const nextRef = initialCached?.surah.suratSelanjutnya;
+    return nextRef ? getCachedSurahWithTafsir(nextRef.nomor)?.surah ?? null : null;
+  });
+  const [prevDetail, setPrevDetail] = useState<SurahDetail | null>(() => {
+    const prevRef = initialCached?.surah.suratSebelumnya;
+    return prevRef ? getCachedSurahWithTafsir(prevRef.nomor)?.surah ?? null : null;
+  });
 
   const ayatRefs = useRef<Record<number, HTMLElement | null>>({});
   const lastScrollYRef = useRef(0);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const programmaticScrollUntilRef = useRef(0);
-  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const currentPageRef = useRef<HTMLDivElement | null>(null);
+  const nextPanelRef = useRef<HTMLDivElement | null>(null);
+  const prevPanelRef = useRef<HTMLDivElement | null>(null);
+  const switcherTrackRef = useRef<HTMLDivElement | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+  const isCommittingRef = useRef(false);
+  const didSwipeRef = useRef(false);
   const swipeStateRef = useRef<{
     startX: number;
     startY: number;
     startTime: number;
     lastX: number;
+    width: number;
     locked: 'none' | 'horizontal' | 'vertical';
   } | null>(null);
-  const swipeHintRef = useRef<{ direction: 'next' | 'prev'; ready: boolean } | null>(null);
-  const didSwipeRef = useRef(false);
 
-  const prefetchNeighbors = (current: SurahDetail) => {
-    if (current.suratSelanjutnya) {
-      prefetchSurahWithTafsir(current.suratSelanjutnya.nomor);
+  const loadNeighborPreviews = (current: SurahDetail) => {
+    const nextRef = current.suratSelanjutnya;
+    const prevRef = current.suratSebelumnya;
+
+    if (nextRef) {
+      const cachedNext = getCachedSurahWithTafsir(nextRef.nomor);
+      if (cachedNext) {
+        setNextDetail(cachedNext.surah);
+      } else {
+        setNextDetail(null);
+        prefetchSurahWithTafsir(nextRef.nomor);
+        fetchSurahWithTafsir(nextRef.nomor)
+          .then((res) => {
+            setNextDetail((curr) => (res.surah.nomor === nextRef.nomor ? res.surah : curr));
+          })
+          .catch(() => {
+            // Leave lightweight masthead preview intact
+          });
+      }
+    } else {
+      setNextDetail(null);
     }
-    if (current.suratSebelumnya) {
-      prefetchSurahWithTafsir(current.suratSebelumnya.nomor);
+
+    if (prevRef) {
+      const cachedPrev = getCachedSurahWithTafsir(prevRef.nomor);
+      if (cachedPrev) {
+        setPrevDetail(cachedPrev.surah);
+      } else {
+        setPrevDetail(null);
+        prefetchSurahWithTafsir(prevRef.nomor);
+        fetchSurahWithTafsir(prevRef.nomor)
+          .then((res) => {
+            setPrevDetail((curr) => (res.surah.nomor === prevRef.nomor ? res.surah : curr));
+          })
+          .catch(() => {
+            // Leave lightweight masthead preview intact
+          });
+      }
+    } else {
+      setPrevDetail(null);
     }
   };
 
@@ -160,11 +311,54 @@ export const SurahReaderView = memo(function SurahReaderView({
     return () => window.removeEventListener('scroll', onScroll);
   }, [surahNomor]);
 
+  const clearTransitionTimer = () => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+  };
+
+  const resetPagerLayersInstant = () => {
+    clearTransitionTimer();
+    isCommittingRef.current = false;
+
+    const currentEl = currentPageRef.current;
+    if (currentEl) {
+      currentEl.style.transition = 'none';
+      currentEl.style.transform = 'translate3d(0, 0, 0)';
+    }
+    const nextEl = nextPanelRef.current;
+    if (nextEl) {
+      nextEl.style.transition = 'none';
+      nextEl.style.transform = 'translate3d(-100%, 0, 0)';
+      nextEl.style.visibility = 'hidden';
+    }
+    const prevEl = prevPanelRef.current;
+    if (prevEl) {
+      prevEl.style.transition = 'none';
+      prevEl.style.transform = 'translate3d(100%, 0, 0)';
+      prevEl.style.visibility = 'hidden';
+    }
+    const trackEl = switcherTrackRef.current;
+    if (trackEl) {
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = 'translate3d(0, 0, 0)';
+    }
+  };
+
+  // Reset pager transform atomically before browser paint whenever active surah swaps
+  useLayoutEffect(() => {
+    resetPagerLayersInstant();
+  }, [surah?.nomor]);
+
+  useEffect(() => {
+    return () => clearTransitionTimer();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const cached = getCachedSurahWithTafsir(surahNomor);
     setOpenMenuAyat(null);
-    resetSwipeTransform();
 
     if (cached) {
       setSurah(cached.surah);
@@ -175,7 +369,7 @@ export const SurahReaderView = memo(function SurahReaderView({
       setShowIntro(false);
       setExpandedTafsir({});
       setAyatTafsirTab({});
-      prefetchNeighbors(cached.surah);
+      loadNeighborPreviews(cached.surah);
       return;
     }
 
@@ -192,7 +386,7 @@ export const SurahReaderView = memo(function SurahReaderView({
         setTafsirTahliliMap(result.tafsirTahliliMap);
         setTafsirWajizMap(result.tafsirWajizMap);
         setLoading(false);
-        prefetchNeighbors(result.surah);
+        loadNeighborPreviews(result.surah);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -289,25 +483,115 @@ export const SurahReaderView = memo(function SurahReaderView({
     }
   };
 
-  const resetSwipeTransform = () => {
-    const el = swipeContainerRef.current;
-    if (el) {
-      el.style.transition = 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)';
-      el.style.transform = 'translate3d(0, 0, 0)';
+  const syncPanelTopPadding = () => {
+    const headerEl = document.querySelector('header');
+    const switcherEl = document.querySelector('[data-surah-switcher]');
+    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 56;
+    const switcherHeight =
+      switcherVisible && switcherEl ? switcherEl.getBoundingClientRect().height : 0;
+    const extraPad = window.innerWidth >= 640 ? 32 : 24;
+    const padTop = `${Math.ceil(headerHeight + switcherHeight + extraPad)}px`;
+    if (nextPanelRef.current) nextPanelRef.current.style.paddingTop = padTop;
+    if (prevPanelRef.current) prevPanelRef.current.style.paddingTop = padTop;
+  };
+
+  const applyPagerFrame = (effectiveDx: number, width: number) => {
+    const currentEl = currentPageRef.current;
+    const nextEl = nextPanelRef.current;
+    const prevEl = prevPanelRef.current;
+    const trackEl = switcherTrackRef.current;
+
+    if (currentEl) {
+      currentEl.style.transition = 'none';
+      currentEl.style.transform = `translate3d(${effectiveDx}px, 0, 0)`;
     }
-    if (swipeHintRef.current) {
-      swipeHintRef.current = null;
-      setSwipeHint(null);
+    if (nextEl) {
+      nextEl.style.transition = 'none';
+      nextEl.style.visibility = effectiveDx > 0 ? 'visible' : 'hidden';
+      nextEl.style.transform = `translate3d(${effectiveDx - width}px, 0, 0)`;
+    }
+    if (prevEl) {
+      prevEl.style.transition = 'none';
+      prevEl.style.visibility = effectiveDx < 0 ? 'visible' : 'hidden';
+      prevEl.style.transform = `translate3d(${effectiveDx + width}px, 0, 0)`;
+    }
+    if (trackEl) {
+      const progress = width > 0 ? effectiveDx / width : 0;
+      trackEl.style.transition = 'none';
+      trackEl.style.transform = `translate3d(${progress * 33.333}%, 0, 0)`;
     }
   };
 
+  const cancelPagerGlide = (width: number) => {
+    clearTransitionTimer();
+    const transition = `transform 240ms ${SLIDE_EASE}`;
+    if (currentPageRef.current) {
+      currentPageRef.current.style.transition = transition;
+      currentPageRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (nextPanelRef.current) {
+      nextPanelRef.current.style.transition = transition;
+      nextPanelRef.current.style.transform = `translate3d(${-width}px, 0, 0)`;
+    }
+    if (prevPanelRef.current) {
+      prevPanelRef.current.style.transition = transition;
+      prevPanelRef.current.style.transform = `translate3d(${width}px, 0, 0)`;
+    }
+    if (switcherTrackRef.current) {
+      switcherTrackRef.current.style.transition = transition;
+      switcherTrackRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+    transitionTimerRef.current = window.setTimeout(() => {
+      if (nextPanelRef.current) nextPanelRef.current.style.visibility = 'hidden';
+      if (prevPanelRef.current) prevPanelRef.current.style.visibility = 'hidden';
+      transitionTimerRef.current = null;
+    }, 250);
+  };
+
+  const commitPagerSlide = (direction: 'next' | 'prev', targetNomor: number, width: number) => {
+    clearTransitionTimer();
+    isCommittingRef.current = true;
+    syncPanelTopPadding();
+
+    const targetCurrentX = direction === 'next' ? width : -width;
+    const transition = `transform 280ms ${SLIDE_EASE}`;
+
+    if (currentPageRef.current) {
+      currentPageRef.current.style.transition = transition;
+      currentPageRef.current.style.transform = `translate3d(${targetCurrentX}px, 0, 0)`;
+    }
+    if (direction === 'next' && nextPanelRef.current) {
+      nextPanelRef.current.style.visibility = 'visible';
+      nextPanelRef.current.style.transition = transition;
+      nextPanelRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (direction === 'prev' && prevPanelRef.current) {
+      prevPanelRef.current.style.visibility = 'visible';
+      prevPanelRef.current.style.transition = transition;
+      prevPanelRef.current.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (switcherTrackRef.current) {
+      switcherTrackRef.current.style.transition = transition;
+      switcherTrackRef.current.style.transform = `translate3d(${direction === 'next' ? 33.333 : -33.333}%, 0, 0)`;
+    }
+
+    transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null;
+      onSelectSurah(targetNomor);
+    }, 275);
+  };
+
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    if (!surah || openMenuAyat !== null || event.touches.length !== 1) {
+    if (!surah || openMenuAyat !== null || isCommittingRef.current || event.touches.length !== 1) {
       swipeStateRef.current = null;
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest('button, a, input, select, textarea, [data-tafsir-panel], [data-ayat-menu], [data-surah-switcher]')) {
+    if (
+      target?.closest(
+        'button, a, input, select, textarea, [data-tafsir-panel], [data-ayat-menu], [data-surah-switcher]'
+      )
+    ) {
       swipeStateRef.current = null;
       return;
     }
@@ -318,13 +602,14 @@ export const SurahReaderView = memo(function SurahReaderView({
       startY: touch.clientY,
       startTime: Date.now(),
       lastX: touch.clientX,
+      width: window.innerWidth,
       locked: 'none',
     };
   };
 
   const handleTouchMove = (event: TouchEvent<HTMLDivElement>) => {
     const state = swipeStateRef.current;
-    if (!state || !surah || event.touches.length !== 1) return;
+    if (!state || !surah || isCommittingRef.current || event.touches.length !== 1) return;
 
     const touch = event.touches[0];
     const dx = touch.clientX - state.startX;
@@ -333,71 +618,73 @@ export const SurahReaderView = memo(function SurahReaderView({
 
     if (state.locked === 'vertical') return;
     if (state.locked === 'none') {
-      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
         state.locked = 'vertical';
         return;
       }
-      if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
         state.locked = 'horizontal';
         didSwipeRef.current = true;
+        syncPanelTopPadding();
       } else {
         return;
       }
     }
 
-    // Mushaf direction: swipe right (dx > 0) -> Surah Setelahnya (left), swipe left (dx < 0) -> Surah Sebelumnya (right)
-    const direction: 'next' | 'prev' = dx > 0 ? 'next' : 'prev';
-    const neighbor = direction === 'next' ? surah.suratSelanjutnya : surah.suratSebelumnya;
-    const el = swipeContainerRef.current;
-    if (el) {
-      const offset = neighbor
-        ? Math.max(-72, Math.min(72, dx * 0.28))
-        : Math.max(-20, Math.min(20, dx * 0.08));
-      el.style.transition = 'none';
-      el.style.transform = `translate3d(${offset}px, 0, 0)`;
-    }
+    // Mushaf direction: swipe right (dx > 0) pulls in LEFT next surah; swipe left (dx < 0) pulls in RIGHT prev surah
+    const hasTarget = dx > 0 ? Boolean(surah.suratSelanjutnya) : Boolean(surah.suratSebelumnya);
+    const effectiveDx = hasTarget
+      ? Math.max(-state.width, Math.min(state.width, dx))
+      : Math.max(-72, Math.min(72, dx * 0.22));
 
-    if (!neighbor) {
-      if (swipeHintRef.current) {
-        swipeHintRef.current = null;
-        setSwipeHint(null);
-      }
-      return;
-    }
-
-    const ready = Math.abs(dx) >= 76;
-    if (
-      !swipeHintRef.current ||
-      swipeHintRef.current.direction !== direction ||
-      swipeHintRef.current.ready !== ready
-    ) {
-      swipeHintRef.current = { direction, ready };
-      setSwipeHint({ direction, name: neighbor.namaLatin, ready });
-    }
+    applyPagerFrame(effectiveDx, state.width);
   };
 
   const handleTouchEnd = () => {
     const state = swipeStateRef.current;
     swipeStateRef.current = null;
-    if (!state || !surah || state.locked !== 'horizontal') {
-      resetSwipeTransform();
+    if (!state || !surah || state.locked !== 'horizontal' || isCommittingRef.current) {
       return;
     }
 
     const dx = state.lastX - state.startX;
-    const elapsed = Date.now() - state.startTime;
-    const neighbor = dx > 0 ? surah.suratSelanjutnya : surah.suratSebelumnya;
-    const shouldNavigate =
-      Boolean(neighbor) && (Math.abs(dx) >= 84 || (Math.abs(dx) >= 48 && elapsed < 260));
+    const elapsed = Math.max(1, Date.now() - state.startTime);
+    const velocity = Math.abs(dx) / elapsed;
+    const direction: 'next' | 'prev' = dx > 0 ? 'next' : 'prev';
+    const neighbor = direction === 'next' ? surah.suratSelanjutnya : surah.suratSebelumnya;
 
-    resetSwipeTransform();
+    const shouldNavigate =
+      Boolean(neighbor) &&
+      (Math.abs(dx) >= state.width * 0.25 || (Math.abs(dx) >= 36 && velocity >= 0.35));
+
     window.setTimeout(() => {
       didSwipeRef.current = false;
     }, 80);
 
     if (shouldNavigate && neighbor) {
-      onSelectSurah(neighbor.nomor);
+      commitPagerSlide(direction, neighbor.nomor, state.width);
+    } else {
+      cancelPagerGlide(state.width);
     }
+  };
+
+  const handleSwitchSurahAnimated = (direction: 'next' | 'prev', targetNomor: number) => {
+    if (isCommittingRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onSelectSurah(targetNomor);
+      return;
+    }
+    const width = window.innerWidth;
+    if (direction === 'next' && nextPanelRef.current) {
+      nextPanelRef.current.style.transition = 'none';
+      nextPanelRef.current.style.transform = `translate3d(${-width}px, 0, 0)`;
+    } else if (direction === 'prev' && prevPanelRef.current) {
+      prevPanelRef.current.style.transition = 'none';
+      prevPanelRef.current.style.transform = `translate3d(${width}px, 0, 0)`;
+    }
+    // Force reflow once before animated glide on button tap
+    void currentPageRef.current?.offsetWidth;
+    commitPagerSlide(direction, targetNomor, width);
   };
 
   if (loading) {
@@ -455,79 +742,112 @@ export const SurahReaderView = memo(function SurahReaderView({
 
   return (
     <>
-      {/* Slim Auto-Hiding Sticky Surah Switcher (Next on Left, Previous on Right) */}
+      {/* Slim Auto-Hiding 3-Slot Sliding Surah Switcher (Next · Current · Previous) */}
       <nav
         aria-label="Navigasi surah"
         data-surah-switcher
-        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b overflow-hidden transition-[transform,opacity] duration-200 ease-out will-change-transform ${
           switcherVisible
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 h-9 sm:h-10 flex items-center justify-between gap-2">
-          {/* Left: Surah Setelahnya (Next) */}
-          <div className="flex min-w-0">
-            {surah.suratSelanjutnya ? (
-              <button
-                type="button"
-                aria-label={`Surah selanjutnya: ${surah.suratSelanjutnya.namaLatin}`}
-                onClick={() =>
-                  onSelectSurah(surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1)
-                }
-                className="inline-flex items-center justify-start gap-1.5 px-2 py-1 min-h-[30px] max-w-[45vw] sm:max-w-[260px] text-[11px] sm:text-xs font-medium rounded-lg text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                <span className="truncate">{surah.suratSelanjutnya.namaLatin}</span>
-              </button>
-            ) : (
-              <div aria-hidden="true" />
-            )}
-          </div>
+        <div className="relative max-w-5xl mx-auto h-9 sm:h-10 overflow-hidden">
+          {/* Center Active Indicator Underline */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-24 sm:w-28 h-[2px] rounded-full bg-[#6B4423] dark:bg-emerald-400"
+          />
 
-          {/* Right: Surah Sebelumnya (Previous) */}
-          <div className="flex justify-end min-w-0">
-            {surah.suratSebelumnya ? (
-              <button
-                type="button"
-                aria-label={`Surah sebelumnya: ${surah.suratSebelumnya.namaLatin}`}
-                onClick={() =>
-                  onSelectSurah(surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1)
-                }
-                className="inline-flex items-center justify-end gap-1.5 px-2 py-1 min-h-[30px] max-w-[45vw] sm:max-w-[260px] text-[11px] sm:text-xs font-medium rounded-lg text-[#1C1917] dark:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors active:scale-[0.98]"
-              >
-                <span className="truncate">{surah.suratSebelumnya.namaLatin}</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-              </button>
-            ) : (
-              <div aria-hidden="true" />
-            )}
+          <div
+            ref={switcherTrackRef}
+            className="h-full flex items-center will-change-transform"
+          >
+            {/* Left Slot: Surah Setelahnya (Next) */}
+            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
+              {surah.suratSelanjutnya ? (
+                <button
+                  type="button"
+                  aria-label={`Surah selanjutnya: ${surah.suratSelanjutnya.namaLatin}`}
+                  onClick={() =>
+                    handleSwitchSurahAnimated(
+                      'next',
+                      surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1
+                    )
+                  }
+                  className="max-w-full px-2 py-1 text-[11px] sm:text-xs font-medium rounded-lg text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors truncate tabular-nums"
+                >
+                  {surah.suratSelanjutnya.nomor}. {surah.suratSelanjutnya.namaLatin}
+                </button>
+              ) : (
+                <div aria-hidden="true" />
+              )}
+            </div>
+
+            {/* Center Slot: Surah Aktif (Current) */}
+            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
+              <span className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-bold text-[#6B4423] dark:text-emerald-300 truncate tabular-nums">
+                {surah.nomor}. {surah.namaLatin}
+              </span>
+            </div>
+
+            {/* Right Slot: Surah Sebelumnya (Previous) */}
+            <div className="w-1/3 flex justify-center px-1.5 min-w-0">
+              {surah.suratSebelumnya ? (
+                <button
+                  type="button"
+                  aria-label={`Surah sebelumnya: ${surah.suratSebelumnya.namaLatin}`}
+                  onClick={() =>
+                    handleSwitchSurahAnimated(
+                      'prev',
+                      surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1
+                    )
+                  }
+                  className="max-w-full px-2 py-1 text-[11px] sm:text-xs font-medium rounded-lg text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors truncate tabular-nums"
+                >
+                  {surah.suratSebelumnya.nomor}. {surah.suratSebelumnya.namaLatin}
+                </button>
+              ) : (
+                <div aria-hidden="true" />
+              )}
+            </div>
           </div>
         </div>
       </nav>
 
-      {/* Transient Swipe Hint (only rendered while actively swiping horizontally) */}
-      {swipeHint && (
-        <div
-          aria-hidden="true"
-          className="fixed top-28 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
-        >
-          <div
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full ios-glass-bar border text-xs font-semibold transition-all duration-150 ${
-              swipeHint.ready
-                ? 'text-[#6B4423] dark:text-emerald-300 scale-105'
-                : 'text-[#575047] dark:text-[#A8A298] opacity-85'
-            }`}
-          >
-            {swipeHint.direction === 'next' && <ArrowLeft className="w-3.5 h-3.5 shrink-0" />}
-            <span className="max-w-[180px] truncate">{swipeHint.name}</span>
-            {swipeHint.direction === 'prev' && <ArrowRight className="w-3.5 h-3.5 shrink-0" />}
-          </div>
-        </div>
-      )}
+      {/* Side-by-Side Incoming Surah Preview Panels (Offscreen & hidden until dragged/clicked) */}
+      <div
+        ref={nextPanelRef}
+        aria-hidden="true"
+        style={{ visibility: 'hidden', transform: 'translate3d(-100%, 0, 0)' }}
+        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-r border-[#D6CEBE]/70 dark:border-white/10 shadow-2xl will-change-transform"
+      >
+        {surah.suratSelanjutnya && (
+          <SurahPreviewSheet
+            neighbor={surah.suratSelanjutnya}
+            detail={nextDetail}
+            prefs={prefs}
+          />
+        )}
+      </div>
 
       <div
-        ref={swipeContainerRef}
+        ref={prevPanelRef}
+        aria-hidden="true"
+        style={{ visibility: 'hidden', transform: 'translate3d(100%, 0, 0)' }}
+        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-l border-[#D6CEBE]/70 dark:border-white/10 shadow-2xl will-change-transform"
+      >
+        {surah.suratSebelumnya && (
+          <SurahPreviewSheet
+            neighbor={surah.suratSebelumnya}
+            detail={prevDetail}
+            prefs={prefs}
+          />
+        )}
+      </div>
+
+      <div
+        ref={currentPageRef}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
