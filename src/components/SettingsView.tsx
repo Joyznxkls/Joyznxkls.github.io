@@ -14,8 +14,10 @@ import {
   ChevronRight,
   ChevronUp,
   Cloud,
-  KeyRound,
+  Eye,
+  EyeOff,
   Loader2,
+  Lock,
   Minus,
   Moon,
   Plus,
@@ -52,10 +54,12 @@ interface SettingsViewProps {
   onClose: () => void;
   onOpenBookmarks: () => void;
   syncUsername: string | null;
+  syncHasPin: boolean;
   syncBusy: boolean;
   syncMessage: SyncMessage | null;
   lastSyncedAt: number | null;
-  onConnectSync: (username: string) => void;
+  onConnectSync: (username: string, pin: string) => void;
+  onUpdateSyncPin: (newPin: string) => void;
   onPullSync: () => void;
   onDisconnectSync: () => void;
   onDeleteCloudSync: () => void;
@@ -134,10 +138,12 @@ export function SettingsView({
   onClose,
   onOpenBookmarks,
   syncUsername,
+  syncHasPin,
   syncBusy,
   syncMessage,
   lastSyncedAt,
   onConnectSync,
+  onUpdateSyncPin,
   onPullSync,
   onDisconnectSync,
   onDeleteCloudSync,
@@ -146,8 +152,11 @@ export function SettingsView({
   const [showTajwidLegend, setShowTajwidLegend] = useState(false);
   const [showAboutQuran, setShowAboutQuran] = useState(false);
   const [showPrivacyNote, setShowPrivacyNote] = useState(false);
-  const [showSecretSync, setShowSecretSync] = useState(() => Boolean(syncUsername));
   const [usernameInput, setUsernameInput] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [showEditPin, setShowEditPin] = useState(false);
+  const [newPinInput, setNewPinInput] = useState('');
   const [confirmDeleteCloud, setConfirmDeleteCloud] = useState(false);
   const [drawerSettled, setDrawerSettled] = useState(false);
 
@@ -210,10 +219,6 @@ export function SettingsView({
     const settleTimer = window.setTimeout(() => {
       setDrawerSettled(true);
     }, 300);
-
-    if (syncUsername) {
-      setShowSecretSync(true);
-    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -332,7 +337,15 @@ export function SettingsView({
   const handleSubmitSync = (e: FormEvent) => {
     e.preventDefault();
     if (syncBusy) return;
-    onConnectSync(usernameInput);
+    onConnectSync(usernameInput, pinInput);
+  };
+
+  const handleSubmitNewPin = (e: FormEvent) => {
+    e.preventDefault();
+    if (syncBusy) return;
+    onUpdateSyncPin(newPinInput);
+    setNewPinInput('');
+    setShowEditPin(false);
   };
 
   if (!open) return null;
@@ -410,6 +423,258 @@ export function SettingsView({
               <ChevronRight className="w-4 h-4" />
             </span>
           </button>
+
+          {/* Featured Section: Sinkronisasi Cloud (Username Unik + PIN Opsional) */}
+          <section className="space-y-1.5">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-[11px] font-semibold tracking-wider text-[#6B6257] dark:text-[#9C968B]">
+                Sinkronisasi Cloud · Tanpa Email
+              </h2>
+              <span className="text-[10.5px] font-semibold text-[#6B4423] dark:text-emerald-300">
+                Gratis
+              </span>
+            </div>
+
+            <div className="rounded-[18px] settings-card p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <Cloud className="w-4 h-4 mt-0.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-[13px] font-semibold text-[#1C1917] dark:text-[#EFECE6]">
+                    {syncUsername ? `Terhubung sebagai @${syncUsername}` : 'Simpan Lintas Perangkat'}
+                  </p>
+                  <p className="text-[11.5px] text-[#575047] dark:text-[#A8A298] leading-snug">
+                    {syncUsername
+                      ? syncHasPin
+                        ? 'Dilindungi PIN opsional. Terakhir dibaca, ayat tersimpan (maks. 40), & pengaturan tersinkron otomatis.'
+                        : 'Tanpa PIN. Anda bisa menambahkan PIN opsional kapan saja agar lebih aman.'
+                      : 'Cukup buat username unik (plus PIN opsional) untuk menyimpan terakhir dibaca, hingga 40 ayat tersimpan, & pengaturan tanpa email atau nomor HP.'}
+                  </p>
+                </div>
+              </div>
+
+              {syncUsername ? (
+                <div className="space-y-2 pt-1.5 border-t border-[#D6CEBE]/45 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 min-w-0 text-[11px] text-[#6B6257] dark:text-[#9C968B]">
+                      {syncBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6B4423] dark:text-emerald-300 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-400 shrink-0" />
+                      )}
+                      <span>
+                        {syncBusy
+                          ? 'Menyinkronkan...'
+                          : lastSyncedAt
+                            ? `Tersinkron ${formatSyncTime(lastSyncedAt)}`
+                            : 'Aktif'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-[#6B4423] dark:text-emerald-300">
+                        <Lock className="w-3 h-3" />
+                        {syncHasPin ? 'PIN aktif' : 'Tanpa PIN'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => {
+                        setConfirmDeleteCloud(false);
+                        setShowEditPin(false);
+                        onPullSync();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#1C1917] dark:text-[#EFECE6] settings-inset hover:opacity-90 rounded-lg disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Tarik</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => {
+                        setConfirmDeleteCloud(false);
+                        setShowEditPin((prev) => !prev);
+                        setNewPinInput('');
+                        onClearSyncMessage();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#6B4423] dark:text-emerald-300 settings-inset hover:opacity-90 rounded-lg disabled:opacity-50"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>{syncHasPin ? 'Ubah PIN' : 'Pasang PIN'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => {
+                        setConfirmDeleteCloud(false);
+                        setShowEditPin(false);
+                        onDisconnectSync();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#575047] dark:text-[#CFC9BE] settings-inset hover:opacity-90 rounded-lg disabled:opacity-50"
+                    >
+                      <Unlink className="w-3 h-3" />
+                      <span>Putuskan</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => {
+                        setShowEditPin(false);
+                        setConfirmDeleteCloud((prev) => !prev);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30 rounded-lg disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus</span>
+                    </button>
+                  </div>
+
+                  {showEditPin && (
+                    <form
+                      onSubmit={handleSubmitNewPin}
+                      className="pt-2 border-t border-[#D6CEBE]/45 dark:border-white/10 space-y-2"
+                    >
+                      <label
+                        htmlFor="edit-sync-pin"
+                        className="block text-[11px] font-medium text-[#575047] dark:text-[#A8A298]"
+                      >
+                        PIN baru (4–6 angka, atau kosongkan untuk hapus PIN)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="edit-sync-pin"
+                          type={showPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          value={newPinInput}
+                          onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Kosong = tanpa PIN"
+                          className="flex-1 px-3 py-1.5 min-h-[34px] text-xs font-mono tabular-nums settings-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#8C8377] dark:placeholder:text-[#6E6A62] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={syncBusy}
+                          className="px-3 py-1.5 min-h-[34px] text-[11px] font-semibold text-white bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg disabled:opacity-50 shrink-0"
+                        >
+                          {newPinInput.trim() ? 'Simpan PIN' : 'Hapus PIN'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {confirmDeleteCloud && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/30">
+                      <p className="text-[11px] text-red-800 dark:text-red-200">
+                        Hapus permanen data <strong>@{syncUsername}</strong> di cloud?
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={syncBusy}
+                          onClick={() => {
+                            setConfirmDeleteCloud(false);
+                            onDeleteCloudSync();
+                          }}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md disabled:opacity-50"
+                        >
+                          Ya, Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCloud(false)}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-[#575047] dark:text-[#CFC9BE] hover:underline"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSubmitSync}
+                  className="pt-1.5 border-t border-[#D6CEBE]/45 dark:border-white/10 space-y-2"
+                >
+                  <div className="space-y-1.5">
+                    <input
+                      id="featured-sync-username"
+                      type="text"
+                      value={usernameInput}
+                      onChange={(e) => {
+                        setUsernameInput(e.target.value);
+                        if (syncMessage) onClearSyncMessage();
+                      }}
+                      maxLength={24}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      aria-label="Username unik (3–24 karakter)"
+                      placeholder="Username unik (contoh: lentera_7842)"
+                      className="w-full px-3 py-1.5 min-h-[36px] text-xs sm:text-[13px] font-mono settings-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#8C8377] dark:placeholder:text-[#6E6A62] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-400"
+                    />
+
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <input
+                          id="featured-sync-pin"
+                          type={showPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          value={pinInput}
+                          onChange={(e) => {
+                            setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                            if (syncMessage) onClearSyncMessage();
+                          }}
+                          aria-label="PIN opsional 4 sampai 6 angka"
+                          placeholder="PIN opsional (4–6 angka)"
+                          className="w-full pl-3 pr-8 py-1.5 min-h-[36px] text-xs sm:text-[13px] font-mono tabular-nums settings-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#8C8377] dark:placeholder:text-[#6E6A62] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPin((prev) => !prev)}
+                          aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#787066] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6]"
+                        >
+                          {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={syncBusy || usernameInput.trim().length < 3}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 min-h-[36px] bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                      >
+                        {syncBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Cloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>Hubungkan</span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {syncMessage && (
+                <p
+                  className={`text-[11px] leading-snug ${
+                    syncMessage.type === 'error'
+                      ? 'text-red-700 dark:text-red-300'
+                      : syncMessage.type === 'success'
+                        ? 'text-[#6B4423] dark:text-emerald-300'
+                        : 'text-[#575047] dark:text-[#A8A298]'
+                  }`}
+                >
+                  {syncMessage.text}
+                </p>
+              )}
+            </div>
+          </section>
 
           {/* Section: Layer Toggles (Compact Grouped Glass Panel) */}
           <section className="space-y-1.5">
@@ -832,191 +1097,13 @@ export function SettingsView({
                 </p>
                 <p>
                   Secara bawaan, seluruh pengaturan tampilan, ukuran huruf, pilihan qari, surah
-                  terakhir dibaca, serta ayat yang Anda simpan hanya tersimpan secara lokal di
-                  perangkat Anda.
+                  terakhir dibaca, serta ayat yang Anda simpan tersimpan lokal di perangkat Anda.
+                  Jika Anda mengaktifkan <strong>Sinkronisasi Cloud</strong> di bagian atas menu
+                  Pengaturan, hanya data ringkas tersebut (tanpa teks ayat penuh) yang dikirim ke
+                  cloud gratis. Bila memakai <strong>PIN opsional</strong>, PIN diubah menjadi kode
+                  acak (hash SHA-256) sebelum disimpan sehingga tidak pernah disimpan dalam bentuk
+                  angka asli.
                 </p>
-
-                <div className="rounded-xl bg-[#E7DFCF]/50 dark:bg-white/[0.04] border border-[#D6CEBE]/65 dark:border-white/10 p-3 space-y-2">
-                  <div className="flex items-start gap-2">
-                    <KeyRound className="w-4 h-4 mt-0.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                    <div className="space-y-1">
-                      <h3 className="text-xs font-semibold text-[#1C1917] dark:text-[#EFECE6]">
-                        Fitur Rahasia: Sinkronisasi Username Unik (Opsional)
-                      </h3>
-                      <p className="text-[11.5px] text-[#3F3933] dark:text-[#CFC9BE]">
-                        Tanpa perlu email atau nomor telepon, Anda dapat membuat{' '}
-                        <strong>username unik</strong> untuk menyimpan pengaturan tampilan, qari,
-                        posisi surah &amp; ayat terakhir dibaca, serta maksimal 40 referensi ayat
-                        tersimpan agar bisa dibuka di perangkat mana pun.
-                      </p>
-                      <p className="text-[11px] text-[#575047] dark:text-[#A8A298]">
-                        Penyimpanan memakai ruang cloud <strong>versi gratis terbatas</strong>{' '}
-                        (hanya data ringkas tanpa teks ayat penuh). Gunakan username unik yang
-                        tidak mudah ditebak (misalnya{' '}
-                        <span className="font-mono">lentera_7842</span>), bukan nama asli. Anda bisa
-                        melepas tautan atau menghapus data cloud kapan saja.
-                      </p>
-                    </div>
-                  </div>
-
-                  {!showSecretSync && !syncUsername ? (
-                    <div className="pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSecretSync(true);
-                          onClearSyncMessage();
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#6B4423] dark:text-emerald-300 bg-[#F8F4EC]/90 dark:bg-white/[0.06] hover:bg-[#F8F4EC] dark:hover:bg-white/10 border border-[#D6CEBE]/80 dark:border-white/15 rounded-lg transition-colors"
-                      >
-                        <Cloud className="w-3.5 h-3.5" />
-                        <span>Buka Sinkronisasi Username</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="pt-2 border-t border-[#D6CEBE]/55 dark:border-white/10 space-y-2">
-                      {syncUsername ? (
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="inline-flex items-center gap-1.5 min-w-0">
-                              {syncBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                              ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-400 shrink-0" />
-                              )}
-                              <span className="text-xs font-semibold text-[#1C1917] dark:text-[#EFECE6] truncate">
-                                @{syncUsername}
-                              </span>
-                              <span className="text-[11px] text-[#6B6257] dark:text-[#9C968B]">
-                                {syncBusy
-                                  ? 'Menyinkronkan...'
-                                  : lastSyncedAt
-                                    ? `Tersinkron ${formatSyncTime(lastSyncedAt)}`
-                                    : 'Aktif'}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={syncBusy}
-                                onClick={() => {
-                                  setConfirmDeleteCloud(false);
-                                  onPullSync();
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1C1917] dark:text-[#EFECE6] bg-[#F8F4EC] dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 border border-[#D6CEBE]/80 dark:border-white/15 rounded-lg disabled:opacity-50"
-                              >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Tarik</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={syncBusy}
-                                onClick={() => {
-                                  setConfirmDeleteCloud(false);
-                                  onDisconnectSync();
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#575047] dark:text-[#CFC9BE] bg-[#F8F4EC] dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 border border-[#D6CEBE]/80 dark:border-white/15 rounded-lg disabled:opacity-50"
-                              >
-                                <Unlink className="w-3 h-3" />
-                                <span>Putuskan</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={syncBusy}
-                                onClick={() => setConfirmDeleteCloud((prev) => !prev)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 bg-red-50/80 dark:bg-red-950/35 hover:bg-red-100 dark:hover:bg-red-950/55 border border-red-200 dark:border-red-500/30 rounded-lg disabled:opacity-50"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Hapus Cloud</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          {confirmDeleteCloud && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-red-50/85 dark:bg-red-950/40 border border-red-200/90 dark:border-red-500/30">
-                              <p className="text-[11px] text-red-800 dark:text-red-200">
-                                Hapus permanen data <strong>@{syncUsername}</strong> di cloud?
-                              </p>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={syncBusy}
-                                  onClick={() => {
-                                    setConfirmDeleteCloud(false);
-                                    onDeleteCloudSync();
-                                  }}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-white bg-red-700 hover:bg-red-800 rounded-md disabled:opacity-50"
-                                >
-                                  Ya, Hapus
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteCloud(false)}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-[#575047] dark:text-[#CFC9BE] hover:underline"
-                                >
-                                  Batal
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <form onSubmit={handleSubmitSync} className="space-y-2">
-                          <label
-                            htmlFor="secret-sync-username"
-                            className="block text-[11px] font-medium text-[#575047] dark:text-[#A8A298]"
-                          >
-                            Username unik (3–24 karakter: huruf kecil, angka, _ atau -)
-                          </label>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              id="secret-sync-username"
-                              type="text"
-                              value={usernameInput}
-                              onChange={(e) => {
-                                setUsernameInput(e.target.value);
-                                if (syncMessage) onClearSyncMessage();
-                              }}
-                              maxLength={24}
-                              autoCapitalize="none"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              placeholder="contoh: lentera_7842"
-                              className="flex-1 px-3 py-1.5 min-h-[36px] text-xs sm:text-sm font-mono settings-inset text-[#1C1917] dark:text-[#EFECE6] placeholder:text-[#8C8377] dark:placeholder:text-[#6E6A62] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#6B4423] dark:focus:ring-emerald-400"
-                            />
-                            <button
-                              type="submit"
-                              disabled={syncBusy || usernameInput.trim().length < 3}
-                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 min-h-[36px] bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 shrink-0"
-                            >
-                              {syncBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Cloud className="w-3.5 h-3.5" />
-                              )}
-                              <span>Hubungkan / Simpan</span>
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {syncMessage && (
-                        <p
-                          className={`text-[11px] leading-snug ${
-                            syncMessage.type === 'error'
-                              ? 'text-red-700 dark:text-red-300'
-                              : syncMessage.type === 'success'
-                                ? 'text-[#6B4423] dark:text-emerald-300'
-                                : 'text-[#575047] dark:text-[#A8A298]'
-                          }`}
-                        >
-                          {syncMessage.text}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
             )}
           </section>

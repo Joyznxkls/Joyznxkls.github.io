@@ -54,11 +54,12 @@ interface SurahReaderViewProps {
   navigationTick: number;
   prefs: ReadingPreferences;
   onBackToCatalog: () => void;
-  onSelectSurah: (nomor: number, ayat?: number) => void;
+  onSelectSurah: (nomor: number, ayat?: number, options?: { fromPagerSwipe?: boolean }) => void;
   bookmarks: BookmarkItem[];
   onToggleBookmark: (surah: SurahDetail, ayat: AyatItem) => void;
   lastRead: LastReadState | null;
   onSetLastRead: (surah: SurahDetail, ayatNomor: number) => void;
+  onClearLastRead: () => void;
   activeTrack: ActiveAudioTrack | null;
   isAudioPlaying: boolean;
   onPlayAyatAudio: (surah: SurahDetail, ayat: AyatItem) => void;
@@ -175,7 +176,7 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
       </section>
 
       {neighbor.nomor !== 1 && neighbor.nomor !== 9 && (
-        <div className="px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
+        <div className="px-1 sm:px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
           <p
             lang="ar"
             dir="rtl"
@@ -184,12 +185,12 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="font-reading text-[12.5px] italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[11px] min-[375px]:text-[11.5px] sm:text-[12.5px] italic text-[#6B4423] dark:text-emerald-300 whitespace-nowrap">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="font-reading text-[12.5px] text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[10px] min-[375px]:text-[10.5px] min-[410px]:text-[11px] sm:text-[12.5px] tracking-[-0.01em] sm:tracking-normal text-[#6B6257] dark:text-[#9C968B] whitespace-nowrap">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -255,6 +256,7 @@ export const SurahReaderView = memo(function SurahReaderView({
   onToggleBookmark,
   lastRead,
   onSetLastRead,
+  onClearLastRead,
   activeTrack,
   isAudioPlaying,
   onPlayAyatAudio,
@@ -290,6 +292,8 @@ export const SurahReaderView = memo(function SurahReaderView({
   });
 
   const ayatRefs = useRef<Record<number, HTMLElement | null>>({});
+  const tafsirRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const pendingTafsirScrollRef = useRef<number | null>(null);
   const lastReportedPageJuzRef = useRef<string>('');
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const currentPageRef = useRef<HTMLDivElement | null>(null);
@@ -301,6 +305,9 @@ export const SurahReaderView = memo(function SurahReaderView({
   const pendingDxRef = useRef<number | null>(null);
   const isCommittingRef = useRef(false);
   const isPagerSwapRef = useRef(false);
+  const isHoldingCoverRef = useRef(false);
+  const coverHideRafRef = useRef<number | null>(null);
+  const coverHideRaf2Ref = useRef<number | null>(null);
   const lastCommittedSurahRef = useRef<number | null>(initialCached?.surah.nomor ?? null);
   const didSwipeRef = useRef(false);
   const sheetPanelRef = useRef<HTMLDivElement | null>(null);
@@ -558,6 +565,17 @@ export const SurahReaderView = memo(function SurahReaderView({
     return () => window.removeEventListener('scroll', onScroll);
   }, [surah, metaMap, onActivePageJuzChange]);
 
+  const clearCoverHandoff = () => {
+    if (coverHideRafRef.current !== null) {
+      window.cancelAnimationFrame(coverHideRafRef.current);
+      coverHideRafRef.current = null;
+    }
+    if (coverHideRaf2Ref.current !== null) {
+      window.cancelAnimationFrame(coverHideRaf2Ref.current);
+      coverHideRaf2Ref.current = null;
+    }
+  };
+
   const clearTransitionTimer = () => {
     if (transitionTimerRef.current !== null) {
       window.clearTimeout(transitionTimerRef.current);
@@ -567,6 +585,7 @@ export const SurahReaderView = memo(function SurahReaderView({
       window.cancelAnimationFrame(rafMoveRef.current);
       rafMoveRef.current = null;
     }
+    clearCoverHandoff();
     pendingDxRef.current = null;
   };
 
@@ -607,11 +626,33 @@ export const SurahReaderView = memo(function SurahReaderView({
     setLayersWillChange(false);
   };
 
-  // Reset pager layers & scroll position atomically BEFORE browser paint on surah swap
+  // Reset pager layers & scroll position atomically behind the opaque overlay curtain on surah swap
   useLayoutEffect(() => {
     if (isPagerSwapRef.current) {
       isPagerSwapRef.current = false;
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+
+      if (isHoldingCoverRef.current) {
+        // Keep the incoming opaque panel covering the viewport while currentPageRef resets to scrollY=0 behind it
+        const currentEl = currentPageRef.current;
+        if (currentEl) {
+          currentEl.style.transition = 'none';
+          currentEl.style.transform = 'translate3d(0, 0, 0)';
+        }
+        clearCoverHandoff();
+        coverHideRafRef.current = window.requestAnimationFrame(() => {
+          coverHideRafRef.current = null;
+          if (window.scrollY > 0) {
+            window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+          }
+          coverHideRaf2Ref.current = window.requestAnimationFrame(() => {
+            coverHideRaf2Ref.current = null;
+            isHoldingCoverRef.current = false;
+            resetPagerLayersInstant();
+          });
+        });
+        return;
+      }
     }
     resetPagerLayersInstant();
   }, [surah?.nomor]);
@@ -732,10 +773,36 @@ export const SurahReaderView = memo(function SurahReaderView({
     [surah]
   );
 
+  // Auto-scroll smoothly to a newly opened tafsir panel once the bottom sheet unlocks body scroll
+  useEffect(() => {
+    const targetAyatNomor = pendingTafsirScrollRef.current;
+    if (targetAyatNomor === null) return;
+    if (!expandedTafsir[targetAyatNomor]) {
+      pendingTafsirScrollRef.current = null;
+      return;
+    }
+    if (loading || !surah || openMenuAyat !== null) return;
+
+    const panelEl = tafsirRefs.current[targetAyatNomor];
+    if (!panelEl) return;
+
+    pendingTafsirScrollRef.current = null;
+    const timer = window.setTimeout(() => {
+      scrollAyatBelowBars(panelEl);
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [expandedTafsir, openMenuAyat, loading, surah]);
+
   const handleToggleTafsir = (ayatNomor: number) => {
+    const willOpen = !expandedTafsir[ayatNomor];
+    if (willOpen) {
+      pendingTafsirScrollRef.current = ayatNomor;
+    } else if (pendingTafsirScrollRef.current === ayatNomor) {
+      pendingTafsirScrollRef.current = null;
+    }
     setExpandedTafsir((prev) => ({
       ...prev,
-      [ayatNomor]: !prev[ayatNomor],
+      [ayatNomor]: willOpen,
     }));
   };
 
@@ -883,11 +950,13 @@ export const SurahReaderView = memo(function SurahReaderView({
       switcherTrackRef.current.style.transform = `translate3d(${direction === 'next' ? 20 : -20}%, 0, 0)`;
     }
 
-    // Wait until glide fully completes, then atomically swap surah + neighbors + scroll in one commit
+    // Wait until glide fully completes and the incoming panel covers 100% of the screen,
+    // then swap surah + scroll to top BEHIND the opaque curtain before hiding it.
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
       const nextBundle = getCachedSurahWithTafsir(targetNomor);
       isPagerSwapRef.current = true;
+      isHoldingCoverRef.current = Boolean(nextBundle);
 
       if (nextBundle) {
         lastCommittedSurahRef.current = nextBundle.surah.nomor;
@@ -906,8 +975,8 @@ export const SurahReaderView = memo(function SurahReaderView({
         setNextDetail(nRef ? getCachedSurahWithTafsir(nRef.nomor)?.surah ?? null : null);
         setPrevDetail(pRef ? getCachedSurahWithTafsir(pRef.nomor)?.surah ?? null : null);
       }
-      onSelectSurah(targetNomor);
-    }, SLIDE_DURATION_MS + 20);
+      onSelectSurah(targetNomor, undefined, { fromPagerSwipe: true });
+    }, SLIDE_DURATION_MS + 24);
   };
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
@@ -1073,6 +1142,9 @@ export const SurahReaderView = memo(function SurahReaderView({
   const isActiveMenuBookmarked = activeMenuAyat
     ? bookmarkedIds.has(`${surah.nomor}:${activeMenuAyat.nomorAyat}`)
     : false;
+  const isActiveMenuLastRead = activeMenuAyat
+    ? lastRead?.surahNomor === surah.nomor && lastRead?.ayatNomor === activeMenuAyat.nomorAyat
+    : false;
   const isActiveMenuTafsirOpen = activeMenuAyat
     ? Boolean(expandedTafsir[activeMenuAyat.nomorAyat])
     : false;
@@ -1185,7 +1257,7 @@ export const SurahReaderView = memo(function SurahReaderView({
           transform: 'translate3d(-100%, 0, 0)',
           contain: 'layout style paint',
         }}
-        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-r border-[#D6CEBE]/70 dark:border-white/10"
+        className="fixed inset-x-0 top-0 bottom-0 z-[15] overflow-hidden pointer-events-none ios-ambient-reader border-r border-[#D6CEBE]/70 dark:border-white/10"
       >
         {surah.suratSelanjutnya && (
           <SurahPreviewSheet
@@ -1204,7 +1276,7 @@ export const SurahReaderView = memo(function SurahReaderView({
           transform: 'translate3d(100%, 0, 0)',
           contain: 'layout style paint',
         }}
-        className="fixed inset-x-0 top-0 bottom-0 z-10 overflow-hidden pointer-events-none ios-ambient-reader border-l border-[#D6CEBE]/70 dark:border-white/10"
+        className="fixed inset-x-0 top-0 bottom-0 z-[15] overflow-hidden pointer-events-none ios-ambient-reader border-l border-[#D6CEBE]/70 dark:border-white/10"
       >
         {surah.suratSebelumnya && (
           <SurahPreviewSheet
@@ -1221,7 +1293,7 @@ export const SurahReaderView = memo(function SurahReaderView({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-3 pb-16 space-y-2.5"
+        className="relative z-0 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-3 pb-16 space-y-2.5"
       >
 
       {/* Compact Surah Masthead (flat, no extra gap above calligraphy) */}
@@ -1299,7 +1371,7 @@ export const SurahReaderView = memo(function SurahReaderView({
 
       {/* Basmalah banner for all surahs except Al-Fatihah (1) and At-Taubah (9) */}
       {surah.nomor !== 1 && surah.nomor !== 9 && (
-        <div className="no-select-ayat px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
+        <div className="no-select-ayat px-1 sm:px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
           <p
             lang="ar"
             dir="rtl"
@@ -1308,12 +1380,12 @@ export const SurahReaderView = memo(function SurahReaderView({
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="font-reading text-[12.5px] italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[11px] min-[375px]:text-[11.5px] sm:text-[12.5px] italic text-[#6B4423] dark:text-emerald-300 whitespace-nowrap">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="font-reading text-[12.5px] text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[10px] min-[375px]:text-[10.5px] min-[410px]:text-[11px] sm:text-[12.5px] tracking-[-0.01em] sm:tracking-normal text-[#6B6257] dark:text-[#9C968B] whitespace-nowrap">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -1459,8 +1531,11 @@ export const SurahReaderView = memo(function SurahReaderView({
               {/* Layer 4: Collapsible Per-Ayat Tafsir Dropdown (toggled via 3-dot menu) */}
               {prefs.enableTafsir && isTafsirOpen && (
                 <div
+                  ref={(el) => {
+                    tafsirRefs.current[ayat.nomorAyat] = el;
+                  }}
                   data-tafsir-panel
-                  className="mt-6 rounded-xl bg-[#E7DFCF]/55 dark:bg-white/[0.04] border border-[#D6CEBE]/70 dark:border-white/10 px-4 py-4 sm:px-6 sm:py-5 space-y-4"
+                  className="mt-6 rounded-xl bg-[#E7DFCF]/55 dark:bg-white/[0.04] border border-[#D6CEBE]/70 dark:border-white/10 px-4 py-4 sm:px-6 sm:py-5 space-y-4 scroll-mt-24"
                 >
                   {/* Tafsir Header + Tabs */}
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D6CEBE]/60 dark:border-white/10">
@@ -1632,14 +1707,27 @@ export const SurahReaderView = memo(function SurahReaderView({
                 type="button"
                 onClick={() => {
                   if (sheetDidDragRef.current) return;
-                  onSetLastRead(surah, activeMenuAyat.nomorAyat);
-                  flashStatusBadge(activeMenuAyat.nomorAyat, 'Ditandai terakhir dibaca');
+                  if (isActiveMenuLastRead) {
+                    onClearLastRead();
+                    flashStatusBadge(activeMenuAyat.nomorAyat, 'Tanda dihapus');
+                  } else {
+                    onSetLastRead(surah, activeMenuAyat.nomorAyat);
+                    flashStatusBadge(activeMenuAyat.nomorAyat, 'Ditandai terakhir dibaca');
+                  }
                   dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
-                <Flag className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
-                <span>Tandai Terakhir Dibaca</span>
+                <Flag
+                  className={`w-4 h-4 shrink-0 ${
+                    isActiveMenuLastRead
+                      ? 'text-red-600 dark:text-red-400 fill-current'
+                      : 'text-[#6B4423] dark:text-emerald-300'
+                  }`}
+                />
+                <span>
+                  {isActiveMenuLastRead ? 'Hapus Terakhir Dibaca' : 'Tandai Terakhir Dibaca'}
+                </span>
               </button>
 
               {prefs.enableTafsir && (

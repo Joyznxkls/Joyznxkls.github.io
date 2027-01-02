@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioPlayerBar, type ActiveAudioTrack } from './components/AudioPlayerBar';
 import { BookmarksView } from './components/BookmarksView';
+import { HomeScreen } from './components/HomeScreen';
 import { JumpSurahAyatModal } from './components/JumpSurahAyatModal';
 import { LastReadPopup } from './components/LastReadPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -31,15 +32,18 @@ import type {
 } from './types/quran';
 import {
   clearLastRead,
+  clearSyncPinHash,
   clearSyncUsername,
   DEFAULT_PREFS,
   loadBookmarks,
   loadLastRead,
   loadPreferences,
+  loadSyncPinHash,
   loadSyncUsername,
   saveBookmarks,
   saveLastRead,
   savePreferences,
+  saveSyncPinHash,
   saveSyncUsername,
 } from './utils/storage';
 import {
@@ -50,13 +54,14 @@ import {
   formatFriendlySyncError,
   pullSyncProfile,
   pushSyncProfile,
+  updateSyncProfilePin,
   type SyncPayload,
 } from './services/syncService';
 import { runSmartSurahSearch } from './utils/smartSearch';
 
 export default function App() {
   const initialSurahList = getCachedSurahList();
-  const [activePage, setActivePage] = useState<ActivePage>('catalog');
+  const [activePage, setActivePage] = useState<ActivePage>('home');
   const [selectedSurah, setSelectedSurah] = useState<number>(() => {
     const saved = loadLastRead();
     return saved?.surahNomor ?? 1;
@@ -88,8 +93,9 @@ export default function App() {
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => loadBookmarks());
   const [lastRead, setLastRead] = useState<LastReadState | null>(() => loadLastRead());
 
-  // Optional username-only cloud sync state (kept strictly inside Catatan Cookie & Privasi)
+  // Featured username-only cloud sync state with optional PIN
   const [syncUsername, setSyncUsername] = useState<string | null>(() => loadSyncUsername());
+  const [syncPinHash, setSyncPinHash] = useState<string | null>(() => loadSyncPinHash());
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState<{
     type: 'success' | 'error' | 'info';
@@ -243,6 +249,24 @@ export default function App() {
       .then((remote) => {
         if (cancelled) return;
         if (remote) {
+          const localHash = loadSyncPinHash();
+          if (remote.pinHash && remote.pinHash !== localHash) {
+            clearSyncUsername();
+            clearSyncPinHash();
+            setSyncUsername(null);
+            setSyncPinHash(null);
+            syncReadyRef.current = false;
+            setSyncMessage({
+              type: 'info',
+              text: 'PIN untuk username ini berubah atau belum dimasukkan. Silakan hubungkan ulang dengan PIN terbaru.',
+            });
+            setSyncBusy(false);
+            return;
+          }
+          if (remote.pinHash !== localHash) {
+            saveSyncPinHash(remote.pinHash);
+            setSyncPinHash(remote.pinHash);
+          }
           applyRemoteSyncData(remote, 'boot');
         } else {
           lastSyncedFingerprintRef.current = null;
@@ -299,7 +323,7 @@ export default function App() {
   }, [syncUsername, prefs, lastRead, bookmarks]);
 
   const handleConnectSync = useCallback(
-    async (rawUsername: string) => {
+    async (rawUsername: string, rawPin = '') => {
       setSyncBusy(true);
       setSyncMessage(null);
       const localPayload: SyncPayload = {
@@ -308,11 +332,13 @@ export default function App() {
         bookmarkRefs: extractBookmarkRefs(bookmarksRef.current),
       };
       try {
-        const result = await connectOrCreateSyncProfile(rawUsername, localPayload);
+        const result = await connectOrCreateSyncProfile(rawUsername, localPayload, rawPin);
         const normalized = rawUsername.trim().toLowerCase().replace(/\s+/g, '_');
         saveSyncUsername(normalized);
+        saveSyncPinHash(result.pinHash);
         syncReadyRef.current = true;
         setSyncUsername(normalized);
+        setSyncPinHash(result.pinHash);
         if (result.mode === 'loaded') {
           applyRemoteSyncData(result.data, 'connect');
           setSyncMessage({
@@ -328,13 +354,18 @@ export default function App() {
           setLastSyncedAt(Date.now());
           setSyncMessage({
             type: 'success',
-            text: `Username @${normalized} dibuat. Data pengaturan & bacaan terakhir sekarang tersimpan di cloud.`,
+            text: result.pinHash
+              ? `Username @${normalized} dibuat dengan PIN. Data Anda sekarang tersimpan di cloud.`
+              : `Username @${normalized} dibuat. Data pengaturan & bacaan terakhir sekarang tersimpan di cloud.`,
           });
         }
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : String(error);
         const isValidation =
-          msg.includes('Username') || msg.includes('Gunakan huruf kecil') || msg.includes('Masukkan');
+          msg.includes('Username') ||
+          msg.includes('PIN') ||
+          msg.includes('Gunakan huruf kecil') ||
+          msg.includes('Masukkan');
         setSyncMessage({
           type: 'error',
           text: isValidation ? msg : formatFriendlySyncError(error),
@@ -353,6 +384,22 @@ export default function App() {
     try {
       const remote = await pullSyncProfile(syncUsername);
       if (remote) {
+        if (remote.pinHash && remote.pinHash !== syncPinHash) {
+          clearSyncUsername();
+          clearSyncPinHash();
+          setSyncUsername(null);
+          setSyncPinHash(null);
+          syncReadyRef.current = false;
+          setSyncMessage({
+            type: 'error',
+            text: 'PIN berubah di perangkat lain. Silakan hubungkan ulang dengan PIN terbaru.',
+          });
+          return;
+        }
+        if (remote.pinHash !== syncPinHash) {
+          saveSyncPinHash(remote.pinHash);
+          setSyncPinHash(remote.pinHash);
+        }
         applyRemoteSyncData(remote, 'manual');
         setSyncMessage({
           type: 'success',
@@ -369,7 +416,37 @@ export default function App() {
     } finally {
       setSyncBusy(false);
     }
-  }, [syncUsername, applyRemoteSyncData]);
+  }, [syncUsername, syncPinHash, applyRemoteSyncData]);
+
+  const handleUpdateSyncPin = useCallback(
+    async (newRawPin: string) => {
+      if (!syncUsername) return;
+      setSyncBusy(true);
+      setSyncMessage(null);
+      try {
+        const nextHash = await updateSyncProfilePin(syncUsername, syncPinHash, newRawPin);
+        saveSyncPinHash(nextHash);
+        setSyncPinHash(nextHash);
+        setLastSyncedAt(Date.now());
+        setSyncMessage({
+          type: 'success',
+          text: nextHash
+            ? 'PIN berhasil diperbarui untuk akun cloud ini.'
+            : 'PIN berhasil dihapus. Username kini tanpa PIN.',
+        });
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        const isValidation = msg.includes('PIN') || msg.includes('Profil') || msg.includes('Username');
+        setSyncMessage({
+          type: 'error',
+          text: isValidation ? msg : formatFriendlySyncError(error),
+        });
+      } finally {
+        setSyncBusy(false);
+      }
+    },
+    [syncUsername, syncPinHash]
+  );
 
   const handleDisconnectSync = useCallback(() => {
     if (syncTimerRef.current !== null) {
@@ -377,7 +454,9 @@ export default function App() {
       syncTimerRef.current = null;
     }
     clearSyncUsername();
+    clearSyncPinHash();
     setSyncUsername(null);
+    setSyncPinHash(null);
     lastSyncedFingerprintRef.current = null;
     setLastSyncedAt(null);
     setSyncMessage({
@@ -397,7 +476,9 @@ export default function App() {
       }
       await deleteSyncProfile(syncUsername);
       clearSyncUsername();
+      clearSyncPinHash();
       setSyncUsername(null);
+      setSyncPinHash(null);
       lastSyncedFingerprintRef.current = null;
       setLastSyncedAt(null);
       setSyncMessage({
@@ -466,7 +547,7 @@ export default function App() {
   );
 
   const handleSelectSurah = useCallback(
-    (nomor: number, ayat?: number) => {
+    (nomor: number, ayat?: number, options?: { fromPagerSwipe?: boolean }) => {
       setReaderInitialized(true);
       setSearchOpen(false);
       setSearchQuery('');
@@ -478,7 +559,7 @@ export default function App() {
       setTargetAyat(ayat ?? null);
       setNavigationTick((t) => t + 1);
       setActivePage('reader');
-      if (!ayat) {
+      if (!ayat && !options?.fromPagerSwipe) {
         readerScrollRef.current = 0;
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
@@ -800,19 +881,11 @@ export default function App() {
         activeSurahName={activeSurahName}
         activeMushafPage={activePageJuz.page}
         activeJuz={activePageJuz.juz}
-        bookmarksCount={bookmarks.length}
-        lastReadOpen={lastReadOpen}
         settingsOpen={settingsOpen}
         onNavigate={(page) => {
           setLastReadOpen(false);
           setSettingsOpen(false);
           navigateToPage(page);
-        }}
-        onOpenLastRead={() => {
-          setSearchOpen(false);
-          setJumpModalOpen(false);
-          setSettingsOpen(false);
-          setLastReadOpen(true);
         }}
         onOpenSettings={() => {
           setSearchOpen(false);
@@ -840,7 +913,29 @@ export default function App() {
         onSelectQuickResult={handleSelectSurah}
       />
 
-      <main className={`flex-1 ${activeTrack ? 'pb-24' : 'pb-10'}`}>
+      <main className={`flex-1 ${activeTrack ? 'pb-24' : activePage === 'home' ? 'pb-2' : 'pb-10'}`}>
+        {activePage === 'home' && (
+          <HomeScreen
+            lastRead={lastRead}
+            bookmarksCount={bookmarks.length}
+            syncUsername={syncUsername}
+            onStartReading={() => navigateToPage('catalog')}
+            onOpenLastRead={() => {
+              setSearchOpen(false);
+              setJumpModalOpen(false);
+              setSettingsOpen(false);
+              setLastReadOpen(true);
+            }}
+            onOpenBookmarks={() => navigateToPage('bookmarks')}
+            onOpenSettings={() => {
+              setSearchOpen(false);
+              setLastReadOpen(false);
+              setJumpModalOpen(false);
+              setSettingsOpen(true);
+            }}
+          />
+        )}
+
         {activePage === 'catalog' && (
           <SurahCatalogView
             smartMatches={smartSearchOutput.results}
@@ -866,6 +961,7 @@ export default function App() {
               onToggleBookmark={handleToggleBookmark}
               lastRead={lastRead}
               onSetLastRead={handleSetLastRead}
+              onClearLastRead={handleClearLastRead}
               activeTrack={activeTrack}
               isAudioPlaying={isAudioPlaying}
               onPlayAyatAudio={handlePlayAyatAudio}
@@ -878,12 +974,12 @@ export default function App() {
           <BookmarksView
             bookmarks={bookmarks}
             prefs={prefs}
-            activeSurahName={activeSurahName}
+            syncUsername={syncUsername}
+            onOpenCloudSync={() => setSettingsOpen(true)}
             onOpenAyat={(surahNum, ayatNum) => handleSelectSurah(surahNum, ayatNum)}
             onRemoveBookmark={handleRemoveBookmark}
             onClearAllBookmarks={handleClearAllBookmarks}
             onBrowseSurahs={() => navigateToPage('catalog')}
-            onBackToReader={() => navigateToPage('reader')}
           />
         )}
       </main>
@@ -897,10 +993,12 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onOpenBookmarks={() => navigateToPage('bookmarks')}
         syncUsername={syncUsername}
+        syncHasPin={Boolean(syncPinHash)}
         syncBusy={syncBusy}
         syncMessage={syncMessage}
         lastSyncedAt={lastSyncedAt}
-        onConnectSync={(u) => void handleConnectSync(u)}
+        onConnectSync={(u, pin) => void handleConnectSync(u, pin)}
+        onUpdateSyncPin={(newPin) => void handleUpdateSyncPin(newPin)}
         onPullSync={() => void handlePullSync()}
         onDisconnectSync={handleDisconnectSync}
         onDeleteCloudSync={() => void handleDeleteCloudSync()}
@@ -939,7 +1037,6 @@ export default function App() {
         lastRead={lastRead}
         onClose={() => setLastReadOpen(false)}
         onContinue={(surahNomor, ayatNomor) => handleSelectSurah(surahNomor, ayatNomor)}
-        onClearLastRead={handleClearLastRead}
         onBrowseSurahs={() => {
           setLastReadOpen(false);
           navigateToPage('catalog');

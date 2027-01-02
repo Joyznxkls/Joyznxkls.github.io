@@ -145,6 +145,7 @@ export function clearLastRead(): void {
 }
 
 const SYNC_USERNAME_KEY = 'al_quran_tenda_berbagi_kasih_sync_username_v1';
+const SYNC_PIN_HASH_KEY = 'al_quran_tenda_berbagi_kasih_sync_pinhash_v1';
 
 export function loadSyncUsername(): string | null {
   try {
@@ -168,8 +169,39 @@ export function saveSyncUsername(username: string): void {
 export function clearSyncUsername(): void {
   try {
     localStorage.removeItem(SYNC_USERNAME_KEY);
+    localStorage.removeItem(SYNC_PIN_HASH_KEY);
   } catch {
     // Ignore storage errors
   }
 }
 
+export function loadSyncPinHash(): string | null {
+  try {
+    const raw = localStorage.getItem(SYNC_PIN_HASH_KEY);
+    if (!raw) return null;
+    const cleaned = raw.trim().toLowerCase();
+    return /^[0-9a-f]{64}$/.test(cleaned) ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSyncPinHash(pinHash: string | null): void {
+  try {
+    if (pinHash && /^[0-9a-f]{64}$/.test(pinHash)) {
+      localStorage.setItem(SYNC_PIN_HASH_KEY, pinHash);
+    } else {
+      localStorage.removeItem(SYNC_PIN_HASH_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearSyncPinHash(): void {
+  try {
+    localStorage.removeItem(SYNC_PIN_HASH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}

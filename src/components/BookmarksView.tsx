@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Bookmark, BookOpen, Trash2 } from 'lucide-react';
+import { Bookmark, BookOpen, Cloud, Trash2 } from 'lucide-react';
 import type { BookmarkItem, ReadingPreferences } from '../types/quran';
 import { TajwidText } from './TajwidText';
 
@@ -10,8 +10,8 @@ interface BookmarksViewProps {
   onRemoveBookmark: (id: string) => void;
   onClearAllBookmarks: () => void;
   onBrowseSurahs: () => void;
-  onBackToReader: () => void;
-  activeSurahName: string;
+  syncUsername: string | null;
+  onOpenCloudSync: () => void;
 }
 
 export function BookmarksView({
@@ -21,34 +21,36 @@ export function BookmarksView({
   onRemoveBookmark,
   onClearAllBookmarks,
   onBrowseSurahs,
-  onBackToReader,
-  activeSurahName,
+  syncUsername,
+  onOpenCloudSync,
 }: BookmarksViewProps) {
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBackToReader}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs sm:text-sm font-medium text-[#6B4423] dark:text-emerald-300 ios-glass ios-glass-interactive rounded-xl"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Kembali ke QS. {activeSurahName}</span>
-        </button>
+      <header className="px-1 flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#EFECE6]">
+            Ayat Tersimpan
+          </h1>
+          <p className="text-xs text-[#6B6257] dark:text-[#9C968B] tabular-nums mt-0.5">
+            {bookmarks.length > 0
+              ? `${bookmarks.length} ayat disimpan`
+              : 'Belum ada ayat yang disimpan'}
+          </p>
+        </div>
 
         {bookmarks.length > 0 && !confirmClearAll && (
           <button
             type="button"
             onClick={() => setConfirmClearAll(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-50/70 dark:hover:bg-red-950/35 rounded-xl transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-50/70 dark:hover:bg-red-950/35 rounded-xl transition-colors shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Hapus Semua</span>
           </button>
         )}
-      </div>
+      </header>
 
       {confirmClearAll && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-red-50/85 dark:bg-red-950/40 border border-red-200/90 dark:border-red-500/30">
@@ -77,18 +79,29 @@ export function BookmarksView({
         </div>
       )}
 
-      <header className="px-1 flex items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#EFECE6]">
-            Ayat Tersimpan
-          </h1>
-          <p className="text-xs text-[#6B6257] dark:text-[#9C968B] tabular-nums mt-0.5">
-            {bookmarks.length > 0
-              ? `${bookmarks.length} ayat disimpan`
-              : 'Belum ada ayat yang disimpan'}
-          </p>
+      {!syncUsername && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#F5E9D6]/90 dark:bg-[#10241B]/90 border border-[#B87D3B]/45 dark:border-emerald-400/35 shadow-xs">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#6B4423]/12 dark:bg-emerald-400/15 text-[#6B4423] dark:text-emerald-300 shrink-0 mt-0.5">
+              <Cloud className="w-4 h-4" />
+            </span>
+            <p className="text-xs sm:text-[13px] text-[#3F2E1E] dark:text-[#DCE8E0] leading-relaxed">
+              <strong className="font-semibold text-[#2A1C10] dark:text-[#F2FBF5]">
+                Tersimpan lokal di perangkat ini.
+              </strong>{' '}
+              Buat username agar ayat tersimpan di cloud kami secara gratis dan dapat dibuka di
+              perangkat mana pun tanpa email.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCloudSync}
+            className="self-start sm:self-center shrink-0 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#6B4423] hover:bg-[#54341A] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-xs transition-colors whitespace-nowrap active:scale-[0.985]"
+          >
+            Buat Username
+          </button>
         </div>
-      </header>
+      )}
 
       {bookmarks.length === 0 ? (
         <div className="rounded-[20px] ios-glass p-8 text-center space-y-3">

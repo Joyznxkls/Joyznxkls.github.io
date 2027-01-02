@@ -127,6 +127,13 @@
           "type": "array",
           "description": "Compact list of up to 40 verse references formatted as surah:ayat (e.g. 2:255)."
         },
+        "pinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Optional salted SHA-256 hex hash of a 4-6 digit PIN (nullable; never stored in plaintext)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

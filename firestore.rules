@@ -117,6 +117,15 @@ service cloud.firestore {
         );
     }
 
+    function isValidPinHash(pinHash) {
+      return pinHash == null
+        || (
+          pinHash is string
+          && pinHash.size() == 64
+          && pinHash.matches('^[0-9a-f]{64}$')
+        );
+    }
+
     function isValidSyncProfile(data, username) {
       return data.keys().hasAll([
         'username',
@@ -131,6 +140,7 @@ service cloud.firestore {
         'prefs',
         'lastRead',
         'bookmarkRefs',
+        'pinHash',
         'createdAt',
         'updatedAt'
       ])
@@ -140,6 +150,7 @@ service cloud.firestore {
       && isValidPrefs(data.prefs)
       && isValidLastRead(data.lastRead)
       && isValidBookmarkRefs(data.bookmarkRefs)
+      && (!('pinHash' in data) || isValidPinHash(data.pinHash))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -165,6 +176,7 @@ service cloud.firestore {
           'prefs',
           'lastRead',
           'bookmarkRefs',
+          'pinHash',
           'updatedAt'
         ]);
       allow delete: if isValidUsername(username);

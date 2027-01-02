@@ -383,6 +383,40 @@ input[type="range"] {
   -moz-osx-font-smoothing: auto;
 }
 
+.home-menu-btn {
+  background-color: rgba(250, 246, 238, 0.72);
+  border: 1.5px solid rgba(107, 68, 35, 0.56);
+  color: #3F2A17;
+  box-shadow: 0 4px 16px -10px rgba(72, 50, 28, 0.25);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.dark .home-menu-btn {
+  background-color: rgba(18, 25, 22, 0.62);
+  border: 1.5px solid rgba(239, 236, 230, 0.68);
+  color: #F2EFE9;
+  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.65);
+}
+
+@media (hover: hover) {
+  .home-menu-btn:hover {
+    background-color: rgba(255, 253, 248, 0.94);
+    border-color: #6B4423;
+  }
+
+  .dark .home-menu-btn:hover {
+    background-color: rgba(26, 36, 31, 0.88);
+    border-color: rgba(52, 211, 153, 0.85);
+  }
+}
+
+.home-menu-btn:active {
+  transform: scale(0.985);
+}
+
 @keyframes modalPopIn {
   from {
     opacity: 0;

@@ -19,6 +19,8 @@ import { DEFAULT_PREFS } from '../utils/storage';
 export const SYNC_COLLECTION = 'syncProfiles';
 export const MAX_SYNC_BOOKMARKS = 40;
 export const USERNAME_REGEX = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+export const PIN_REGEX = /^[0-9]{4,6}$/;
+export const PIN_HASH_REGEX = /^[0-9a-f]{64}$/;
 const BOOKMARK_REF_REGEX = /^[0-9]{1,3}:[0-9]{1,3}$/;
 const VALID_QARIS: readonly QariCode[] = ['01', '02', '03', '04', '05', '06'];
 const VALID_RATES: readonly AudioPlaybackRate[] = [0.8, 1, 1.5];
@@ -29,9 +31,14 @@ export interface SyncPayload {
   bookmarkRefs: string[];
 }
 
+export interface RemoteSyncResult extends SyncPayload {
+  pinHash: string | null;
+}
+
 export interface ConnectResult {
   mode: 'created' | 'loaded';
   data: SyncPayload;
+  pinHash: string | null;
 }
 
 export function normalizeUsernameInput(raw: string): string {
@@ -57,6 +64,31 @@ export function validateUsernameError(raw: string): string | null {
     return 'Gunakan huruf kecil, angka, garis bawah (_), atau tanda hubung (-), dan awali dengan huruf atau angka.';
   }
   return null;
+}
+
+export function validatePinError(rawPin: string): string | null {
+  const cleaned = rawPin.trim();
+  if (!cleaned) return null;
+  if (!PIN_REGEX.test(cleaned)) {
+    return 'PIN harus berupa 4–6 angka.';
+  }
+  return null;
+}
+
+export async function hashSyncPin(username: string, rawPin: string): Promise<string> {
+  const normalizedUser = normalizeUsernameInput(username);
+  const cleanedPin = rawPin.trim();
+  const encoded = new TextEncoder().encode(`alquran-tbk-pin-v1:${normalizedUser}:${cleanedPin}`);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function parsePinHash(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  return PIN_HASH_REGEX.test(cleaned) ? cleaned : null;
 }
 
 function sanitizePrefs(input: Partial<ReadingPreferences> | undefined): ReadingPreferences {
@@ -213,12 +245,17 @@ export function formatFriendlySyncError(error: unknown): string {
 
 export async function connectOrCreateSyncProfile(
   rawUsername: string,
-  localPayload: SyncPayload
+  localPayload: SyncPayload,
+  rawPin = ''
 ): Promise<ConnectResult> {
   const username = normalizeUsernameInput(rawUsername);
   const validationError = validateUsernameError(username);
   if (validationError) {
     throw new Error(validationError);
+  }
+  const pinError = validatePinError(rawPin);
+  if (pinError) {
+    throw new Error(pinError);
   }
 
   const path = `${SYNC_COLLECTION}/${username}`;
@@ -231,16 +268,31 @@ export async function connectOrCreateSyncProfile(
     handleFirestoreError(error, OperationType.GET, path);
   }
 
+  const cleanedPin = rawPin.trim();
+
   if (snap.exists()) {
+    const rawData = snap.data() as Record<string, unknown>;
+    const remotePinHash = parsePinHash(rawData.pinHash);
+    if (remotePinHash) {
+      if (!cleanedPin) {
+        throw new Error('Username ini dilindungi PIN. Masukkan PIN 4–6 angka Anda.');
+      }
+      const enteredHash = await hashSyncPin(username, cleanedPin);
+      if (enteredHash !== remotePinHash) {
+        throw new Error('PIN tidak cocok untuk username ini.');
+      }
+    }
     return {
       mode: 'loaded',
-      data: parseRemoteDoc(snap.data() as Record<string, unknown>),
+      data: parseRemoteDoc(rawData),
+      pinHash: remotePinHash,
     };
   }
 
   const safePrefs = sanitizePrefs(localPayload.prefs);
   const safeLastRead = serializeLastRead(localPayload.lastRead);
   const safeRefs = sanitizeBookmarkRefs(localPayload.bookmarkRefs);
+  const pinHash = cleanedPin ? await hashSyncPin(username, cleanedPin) : null;
 
   try {
     await setDoc(ref, {
@@ -248,6 +300,7 @@ export async function connectOrCreateSyncProfile(
       prefs: safePrefs,
       lastRead: safeLastRead,
       bookmarkRefs: safeRefs,
+      pinHash,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -262,10 +315,11 @@ export async function connectOrCreateSyncProfile(
       lastRead: deserializeLastRead(safeLastRead),
       bookmarkRefs: safeRefs,
     },
+    pinHash,
   };
 }
 
-export async function pullSyncProfile(rawUsername: string): Promise<SyncPayload | null> {
+export async function pullSyncProfile(rawUsername: string): Promise<RemoteSyncResult | null> {
   const username = normalizeUsernameInput(rawUsername);
   if (!isValidSyncUsername(username)) return null;
 
@@ -274,10 +328,61 @@ export async function pullSyncProfile(rawUsername: string): Promise<SyncPayload 
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) return null;
-    return parseRemoteDoc(snap.data() as Record<string, unknown>);
+    const rawData = snap.data() as Record<string, unknown>;
+    return {
+      ...parseRemoteDoc(rawData),
+      pinHash: parsePinHash(rawData.pinHash),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function updateSyncProfilePin(
+  rawUsername: string,
+  expectedCurrentPinHash: string | null,
+  newRawPin: string
+): Promise<string | null> {
+  const username = normalizeUsernameInput(rawUsername);
+  if (!isValidSyncUsername(username)) {
+    throw new Error('Username tidak valid.');
+  }
+  const pinError = validatePinError(newRawPin);
+  if (pinError) {
+    throw new Error(pinError);
+  }
+
+  const path = `${SYNC_COLLECTION}/${username}`;
+  const ref = doc(db, SYNC_COLLECTION, username);
+  let snap;
+  try {
+    snap = await getDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (!snap.exists()) {
+    throw new Error('Profil cloud tidak ditemukan.');
+  }
+
+  const remotePinHash = parsePinHash((snap.data() as Record<string, unknown>).pinHash);
+  if (remotePinHash && remotePinHash !== expectedCurrentPinHash) {
+    throw new Error('PIN berubah di perangkat lain. Putuskan lalu hubungkan ulang dengan PIN terbaru.');
+  }
+
+  const cleanedNew = newRawPin.trim();
+  const nextPinHash = cleanedNew ? await hashSyncPin(username, cleanedNew) : null;
+
+  try {
+    await updateDoc(ref, {
+      pinHash: nextPinHash,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return nextPinHash;
 }
 
 export async function pushSyncProfile(
