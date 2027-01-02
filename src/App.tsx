@@ -5,12 +5,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioPlayerBar, type ActiveAudioTrack } from './components/AudioPlayerBar';
+import { BookmarksView } from './components/BookmarksView';
+import { JumpSurahAyatModal } from './components/JumpSurahAyatModal';
 import { LastReadPopup } from './components/LastReadPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SettingsView } from './components/SettingsView';
 import { SurahCatalogView } from './components/SurahCatalogView';
 import { SurahReaderView } from './components/SurahReaderView';
 import { TopBar, type ActivePage } from './components/TopBar';
+import { getJuzForVerse, getSurahStartPage } from './utils/mushafMeta';
 import {
   fetchSurahList,
   fetchSurahWithTafsir,
@@ -70,6 +73,16 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [lastReadOpen, setLastReadOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [jumpModalOpen, setJumpModalOpen] = useState(false);
+  const [activePageJuz, setActivePageJuz] = useState<{ page: number; juz: number }>(() => {
+    const saved = loadLastRead();
+    const initialSurah = saved?.surahNomor ?? 1;
+    return {
+      page: getSurahStartPage(initialSurah),
+      juz: getJuzForVerse(initialSurah, 1),
+    };
+  });
 
   const [prefs, setPrefs] = useState<ReadingPreferences>(() => loadPreferences());
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => loadBookmarks());
@@ -564,6 +577,19 @@ export default function App() {
     clearLastRead();
   }, []);
 
+  const handleRemoveBookmark = useCallback((id: string) => {
+    setBookmarks((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveBookmarks(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearAllBookmarks = useCallback(() => {
+    setBookmarks([]);
+    saveBookmarks([]);
+  }, []);
+
   // Keep HTMLAudioElement playbackRate synchronized with persisted preference
   useEffect(() => {
     if (audioRef.current) {
@@ -762,7 +788,6 @@ export default function App() {
 
   const activeSurahSummary = surahs.find((s) => s.nomor === selectedSurah);
   const activeSurahName = activeSurahSummary?.namaLatin ?? 'Al-Fatihah';
-  const activeSurahTotalAyat = activeSurahSummary?.jumlahAyat;
 
   return (
     <div className="relative isolate min-h-screen flex flex-col text-[#1C1917] dark:text-[#EFECE6]">
@@ -773,28 +798,46 @@ export default function App() {
       <TopBar
         activePage={activePage}
         activeSurahName={activeSurahName}
-        activeSurahTotalAyat={activeSurahTotalAyat}
+        activeMushafPage={activePageJuz.page}
+        activeJuz={activePageJuz.juz}
+        bookmarksCount={bookmarks.length}
         lastReadOpen={lastReadOpen}
+        settingsOpen={settingsOpen}
         onNavigate={(page) => {
           setLastReadOpen(false);
+          setSettingsOpen(false);
           navigateToPage(page);
         }}
         onOpenLastRead={() => {
           setSearchOpen(false);
+          setJumpModalOpen(false);
+          setSettingsOpen(false);
           setLastReadOpen(true);
+        }}
+        onOpenSettings={() => {
+          setSearchOpen(false);
+          setLastReadOpen(false);
+          setJumpModalOpen(false);
+          setSettingsOpen(true);
+        }}
+        onOpenJumpModal={() => {
+          setSearchOpen(false);
+          setLastReadOpen(false);
+          setSettingsOpen(false);
+          setJumpModalOpen(true);
         }}
         searchQuery={searchQuery}
         searchOpen={searchOpen}
         quickResults={smartSearchOutput.results.slice(0, 6)}
         onToggleSearch={() => {
           setLastReadOpen(false);
+          setSettingsOpen(false);
           setSearchOpen((prev) => !prev);
         }}
         onCloseSearch={handleCloseSearch}
         onSearchChange={handleSearchChange}
         onSubmitSearch={handleSubmitSearch}
         onSelectQuickResult={handleSelectSurah}
-        onJumpToAyat={(ayatNomor) => handleSelectSurah(selectedSurah, ayatNomor)}
       />
 
       <main className={`flex-1 ${activeTrack ? 'pb-24' : 'pb-10'}`}>
@@ -826,29 +869,51 @@ export default function App() {
               activeTrack={activeTrack}
               isAudioPlaying={isAudioPlaying}
               onPlayAyatAudio={handlePlayAyatAudio}
+              onActivePageJuzChange={setActivePageJuz}
             />
           </div>
         )}
 
-        {activePage === 'settings' && (
-          <SettingsView
+        {activePage === 'bookmarks' && (
+          <BookmarksView
+            bookmarks={bookmarks}
             prefs={prefs}
             activeSurahName={activeSurahName}
-            onUpdatePrefs={updatePrefs}
-            onResetPrefs={() => setPrefs(DEFAULT_PREFS)}
-            onOpenReader={() => navigateToPage('reader')}
-            syncUsername={syncUsername}
-            syncBusy={syncBusy}
-            syncMessage={syncMessage}
-            lastSyncedAt={lastSyncedAt}
-            onConnectSync={(u) => void handleConnectSync(u)}
-            onPullSync={() => void handlePullSync()}
-            onDisconnectSync={handleDisconnectSync}
-            onDeleteCloudSync={() => void handleDeleteCloudSync()}
-            onClearSyncMessage={() => setSyncMessage(null)}
+            onOpenAyat={(surahNum, ayatNum) => handleSelectSurah(surahNum, ayatNum)}
+            onRemoveBookmark={handleRemoveBookmark}
+            onClearAllBookmarks={handleClearAllBookmarks}
+            onBrowseSurahs={() => navigateToPage('catalog')}
+            onBackToReader={() => navigateToPage('reader')}
           />
         )}
       </main>
+
+      <SettingsView
+        open={settingsOpen}
+        prefs={prefs}
+        bookmarksCount={bookmarks.length}
+        onUpdatePrefs={updatePrefs}
+        onResetPrefs={() => setPrefs(DEFAULT_PREFS)}
+        onClose={() => setSettingsOpen(false)}
+        onOpenBookmarks={() => navigateToPage('bookmarks')}
+        syncUsername={syncUsername}
+        syncBusy={syncBusy}
+        syncMessage={syncMessage}
+        lastSyncedAt={lastSyncedAt}
+        onConnectSync={(u) => void handleConnectSync(u)}
+        onPullSync={() => void handlePullSync()}
+        onDisconnectSync={handleDisconnectSync}
+        onDeleteCloudSync={() => void handleDeleteCloudSync()}
+        onClearSyncMessage={() => setSyncMessage(null)}
+      />
+
+      <JumpSurahAyatModal
+        open={jumpModalOpen}
+        surahs={surahs}
+        currentSurahNomor={selectedSurah}
+        onClose={() => setJumpModalOpen(false)}
+        onJump={(surahNomor, ayatNomor) => handleSelectSurah(surahNomor, ayatNomor)}
+      />
 
       <AudioPlayerBar
         track={activeTrack}

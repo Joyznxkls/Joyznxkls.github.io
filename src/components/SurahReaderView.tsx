@@ -15,9 +15,10 @@ import {
   Check,
   ChevronUp,
   Copy,
-  MoreVertical,
+  Flag,
   Play,
   RotateCcw,
+  Share2,
   X,
 } from 'lucide-react';
 import {
@@ -28,7 +29,9 @@ import {
   prefetchSurahWithTafsir,
   splitTafsirParagraphs,
   toArabicIndic,
+  type VerseMeta,
 } from '../services/quranApi';
+import { getJuzForVerse, getSurahStartPage } from '../utils/mushafMeta';
 import { TajwidText } from './TajwidText';
 import type {
   AyatItem,
@@ -59,7 +62,71 @@ interface SurahReaderViewProps {
   activeTrack: ActiveAudioTrack | null;
   isAudioPlaying: boolean;
   onPlayAyatAudio: (surah: SurahDetail, ayat: AyatItem) => void;
+  onActivePageJuzChange?: (info: { page: number; juz: number }) => void;
 }
+
+const VerseNumberBadge = memo(function VerseNumberBadge({
+  nomor,
+  muted = false,
+}: {
+  nomor: number;
+  muted?: boolean;
+}) {
+  const digits = String(nomor).length;
+  return (
+    <span
+      className={`relative inline-flex items-center justify-center w-8 h-8 shrink-0 select-none ${
+        muted
+          ? 'text-[#6B4423]/70 dark:text-emerald-300/70'
+          : 'text-[#6B4423] dark:text-emerald-300'
+      }`}
+    >
+      <svg
+        viewBox="0 0 36 36"
+        className="w-full h-full"
+        fill="none"
+        aria-hidden="true"
+      >
+        {/* Outer rotated square + inner square (classic 8-point Islamic rub al-hizb ornament) */}
+        <rect
+          x="7.5"
+          y="7.5"
+          width="21"
+          height="21"
+          rx="2.5"
+          stroke="currentColor"
+          strokeOpacity="0.48"
+          strokeWidth="1.25"
+        />
+        <rect
+          x="7.5"
+          y="7.5"
+          width="21"
+          height="21"
+          rx="2.5"
+          transform="rotate(45 18 18)"
+          stroke="currentColor"
+          strokeOpacity="0.48"
+          strokeWidth="1.25"
+        />
+        <circle
+          cx="18"
+          cy="18"
+          r="9.8"
+          fill="currentColor"
+          fillOpacity="0.07"
+        />
+      </svg>
+      <span
+        className={`absolute inset-0 flex items-center justify-center font-bold tabular-nums leading-none ${
+          digits >= 3 ? 'text-[9.5px]' : 'text-[10.5px]'
+        }`}
+      >
+        {nomor}
+      </span>
+    </span>
+  );
+});
 
 const SurahPreviewSheet = memo(function SurahPreviewSheet({
   neighbor,
@@ -75,19 +142,19 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
   const hasIntro = Boolean(summary?.deskripsi?.trim());
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-      <section className="px-2 pt-3 pb-1 sm:pt-5 sm:pb-2 text-center">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-2.5">
+      <section className="px-2 pt-0.5 pb-0.5 sm:pt-1 sm:pb-1 text-center">
         <p
           aria-label={neighbor.nama}
           dir="ltr"
-          className="font-surah-name text-[52px] sm:text-[64px] text-[#6B4423] dark:text-emerald-300 leading-[1.2] select-none"
+          className="font-surah-name text-[46px] sm:text-[56px] text-[#6B4423] dark:text-emerald-300 leading-[1.14] pt-0.5 select-none"
         >
           {String(neighbor.nomor).padStart(3, '0')}
         </p>
-        <h2 className="mt-1.5 text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance">
+        <h2 className="mt-0 text-lg sm:text-xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance leading-tight">
           {neighbor.namaLatin}
         </h2>
-        <div className="mt-1.5 min-h-6 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+        <div className="mt-0.5 min-h-5 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
           {summary ? (
             <>
               <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{summary.arti}</span>
@@ -99,7 +166,7 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
           <span>{neighbor.jumlahAyat} Ayat</span>
           {hasIntro && (
             <span className="relative inline-flex items-center ml-0.5">
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#787066] dark:text-[#9C968B]">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[#787066] dark:text-[#9C968B]">
                 <AlertCircle className="w-3.5 h-3.5" />
               </span>
             </span>
@@ -108,21 +175,21 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
       </section>
 
       {neighbor.nomor !== 1 && neighbor.nomor !== 9 && (
-        <div className="px-4 pt-2 pb-5 sm:pt-3 sm:pb-6 text-center space-y-2">
+        <div className="px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
           <p
             lang="ar"
             dir="rtl"
-            className="font-arabic text-3xl sm:text-4xl text-[#1C1917] dark:text-[#EFECE6] leading-loose"
+            className="font-arabic text-2xl sm:text-3xl text-[#1C1917] dark:text-[#EFECE6] leading-[2.15] pt-0.5"
           >
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="font-reading text-[13px] italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[12.5px] italic text-[#6B4423] dark:text-emerald-300">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="font-reading text-[13px] text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[12.5px] text-[#6B6257] dark:text-[#9C968B]">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -132,16 +199,16 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
       {previewAyat.length > 0 ? (
         <div className="divide-y divide-[#D6CEBE]/80 dark:divide-white/10 border-y border-[#D6CEBE]/80 dark:border-white/10">
           {previewAyat.map((ayat) => (
-            <div key={ayat.nomorAyat} className="py-5 sm:py-6 px-1 sm:px-3">
-              <div className="flex items-start justify-between gap-2 sm:gap-4">
-                <div className="w-9 h-9 -ml-2 mt-1 shrink-0 flex items-center justify-center text-[#575047]/60 dark:text-[#A8A298]/60">
-                  <MoreVertical className="w-4 h-4" />
+            <div key={ayat.nomorAyat} className="pt-3 pb-2.5 sm:pt-3.5 sm:pb-3 px-1 sm:px-3">
+              <div className="flex items-start justify-between gap-2.5 sm:gap-3.5">
+                <div className="mt-2.5 sm:mt-3 shrink-0">
+                  <VerseNumberBadge nomor={ayat.nomorAyat} muted />
                 </div>
                 <p
                   lang="ar"
                   dir="rtl"
                   style={{ fontSize: `${prefs.arabicFontSize}px` }}
-                  className="flex-1 min-w-0 font-arabic text-right text-[#1C1917] dark:text-[#F5F2EB] leading-[2.25]"
+                  className="flex-1 min-w-0 font-arabic text-right text-[#1C1917] dark:text-[#F5F2EB] leading-[2.35] pt-1 pb-0.5"
                 >
                   <TajwidText text={ayat.teksArab} enabled={prefs.enableTajwid} />{' '}
                   <span className="inline-block text-[#855E2A] dark:text-amber-400 select-none text-[0.82em] mx-1">
@@ -150,14 +217,14 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
                 </p>
               </div>
               {prefs.showLatin && (
-                <p className="font-reading mt-3 sm:mt-4 mb-2 max-w-3xl text-[15px] sm:text-[16px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.72]">
+                <p className="font-reading mt-0.5 mb-0.5 max-w-3xl text-[14.5px] sm:text-[15.5px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.52]">
                   {ayat.teksLatin.trim()}
                 </p>
               )}
               {prefs.showTranslation && (
                 <p
-                  className={`font-reading max-w-3xl text-[16px] sm:text-[17px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.75] ${
-                    prefs.showLatin ? '' : 'mt-3 sm:mt-4'
+                  className={`font-reading max-w-3xl text-[15px] sm:text-[16px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.56] ${
+                    prefs.showLatin ? '' : 'mt-0.5'
                   }`}
                 >
                   {ayat.teksIndonesia.trim()}
@@ -167,9 +234,9 @@ const SurahPreviewSheet = memo(function SurahPreviewSheet({
           ))}
         </div>
       ) : (
-        <div className="space-y-4 py-4">
+        <div className="space-y-3 py-2">
           {Array.from({ length: 3 }).map((_, idx) => (
-            <div key={idx} className="h-28 rounded-2xl bg-[#E4DDD0]/45 dark:bg-white/[0.05]" />
+            <div key={idx} className="h-24 rounded-2xl bg-[#E4DDD0]/45 dark:bg-white/[0.05]" />
           ))}
         </div>
       )}
@@ -191,6 +258,7 @@ export const SurahReaderView = memo(function SurahReaderView({
   activeTrack,
   isAudioPlaying,
   onPlayAyatAudio,
+  onActivePageJuzChange,
 }: SurahReaderViewProps) {
   const initialCached = getCachedSurahWithTafsir(surahNomor);
   const [surah, setSurah] = useState<SurahDetail | null>(() => initialCached?.surah ?? null);
@@ -200,6 +268,9 @@ export const SurahReaderView = memo(function SurahReaderView({
   const [tafsirWajizMap, setTafsirWajizMap] = useState<Record<number, string>>(
     () => initialCached?.tafsirWajizMap ?? {}
   );
+  const [metaMap, setMetaMap] = useState<Record<number, VerseMeta>>(
+    () => initialCached?.metaMap ?? {}
+  );
   const [loading, setLoading] = useState<boolean>(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -207,9 +278,8 @@ export const SurahReaderView = memo(function SurahReaderView({
   const [showIntro, setShowIntro] = useState(false);
   const [expandedTafsir, setExpandedTafsir] = useState<Record<number, boolean>>({});
   const [ayatTafsirTab, setAyatTafsirTab] = useState<Record<number, TafsirType>>({});
-  const [copiedAyat, setCopiedAyat] = useState<number | null>(null);
+  const [statusBadge, setStatusBadge] = useState<{ ayat: number; label: string } | null>(null);
   const [openMenuAyat, setOpenMenuAyat] = useState<number | null>(null);
-  const [switcherVisible, setSwitcherVisible] = useState(true);
   const [nextDetail, setNextDetail] = useState<SurahDetail | null>(() => {
     const nextRef = initialCached?.surah.suratSelanjutnya;
     return nextRef ? getCachedSurahWithTafsir(nextRef.nomor)?.surah ?? null : null;
@@ -220,9 +290,8 @@ export const SurahReaderView = memo(function SurahReaderView({
   });
 
   const ayatRefs = useRef<Record<number, HTMLElement | null>>({});
-  const lastScrollYRef = useRef(0);
+  const lastReportedPageJuzRef = useRef<string>('');
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
-  const programmaticScrollUntilRef = useRef(0);
   const currentPageRef = useRef<HTMLDivElement | null>(null);
   const nextPanelRef = useRef<HTMLDivElement | null>(null);
   const prevPanelRef = useRef<HTMLDivElement | null>(null);
@@ -440,37 +509,54 @@ export const SurahReaderView = memo(function SurahReaderView({
     };
   }, [openMenuAyat]);
 
-  // Hide sticky surah switcher on scroll down, show on scroll up
+  // Keep Hal/Juz indicator in unified TopBar synced with visible verse on scroll
   useEffect(() => {
-    lastScrollYRef.current = window.scrollY;
-    setSwitcherVisible(true);
-    let ticking = false;
+    if (!surah || !onActivePageJuzChange) return;
 
+    const reportForAyat = (ayatNum: number) => {
+      const liveMeta = metaMap[ayatNum];
+      const page = liveMeta?.page ?? getSurahStartPage(surah.nomor);
+      const juz = liveMeta?.juz ?? getJuzForVerse(surah.nomor, ayatNum);
+      const key = `${page}:${juz}`;
+      if (lastReportedPageJuzRef.current !== key) {
+        lastReportedPageJuzRef.current = key;
+        onActivePageJuzChange({ page, juz });
+      }
+    };
+
+    reportForAyat(1);
+
+    let ticking = false;
     const onScroll = () => {
       if (ticking) return;
       ticking = true;
       window.requestAnimationFrame(() => {
-        const currentY = window.scrollY;
-        const delta = currentY - lastScrollYRef.current;
-
-        if (Date.now() < programmaticScrollUntilRef.current) {
-          setSwitcherVisible(true);
-        } else if (currentY < 56) {
-          setSwitcherVisible(true);
-        } else if (delta > 8) {
-          setSwitcherVisible(false);
-        } else if (delta < -8) {
-          setSwitcherVisible(true);
-        }
-
-        lastScrollYRef.current = currentY;
         ticking = false;
+        const headerEl = document.querySelector('header');
+        const switcherEl = document.querySelector('[data-surah-switcher]');
+        const threshold =
+          (switcherEl?.getBoundingClientRect().bottom ??
+            headerEl?.getBoundingClientRect().bottom ??
+            84) + 28;
+
+        let chosen = 1;
+        for (const a of surah.ayat) {
+          const el = ayatRefs.current[a.nomorAyat];
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom > threshold) {
+            chosen = a.nomorAyat;
+            break;
+          }
+          chosen = a.nomorAyat;
+        }
+        reportForAyat(chosen);
       });
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [surahNomor]);
+  }, [surah, metaMap, onActivePageJuzChange]);
 
   const clearTransitionTimer = () => {
     if (transitionTimerRef.current !== null) {
@@ -526,7 +612,6 @@ export const SurahReaderView = memo(function SurahReaderView({
     if (isPagerSwapRef.current) {
       isPagerSwapRef.current = false;
       window.scrollTo({ top: 0, behavior: 'auto' });
-      lastScrollYRef.current = 0;
     }
     resetPagerLayersInstant();
   }, [surah?.nomor]);
@@ -552,6 +637,7 @@ export const SurahReaderView = memo(function SurahReaderView({
       setSurah(cached.surah);
       setTafsirTahliliMap(cached.tafsirTahliliMap);
       setTafsirWajizMap(cached.tafsirWajizMap);
+      setMetaMap(cached.metaMap);
       setLoading(false);
       setError(null);
       setShowIntro(false);
@@ -574,6 +660,7 @@ export const SurahReaderView = memo(function SurahReaderView({
         setSurah(result.surah);
         setTafsirTahliliMap(result.tafsirTahliliMap);
         setTafsirWajizMap(result.tafsirWajizMap);
+        setMetaMap(result.metaMap);
         setLoading(false);
         loadNeighborPreviews(result.surah);
       })
@@ -592,13 +679,13 @@ export const SurahReaderView = memo(function SurahReaderView({
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const headerEl = document.querySelector('header');
     const switcherEl = document.querySelector('[data-surah-switcher]');
-    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 64;
-    const switcherHeight = switcherEl ? switcherEl.getBoundingClientRect().height : 40;
-    const topOffset = Math.ceil(headerHeight + switcherHeight + 14);
+    const barBottom =
+      switcherEl?.getBoundingClientRect().bottom ??
+      headerEl?.getBoundingClientRect().bottom ??
+      84;
+    const topOffset = Math.ceil(barBottom + 10);
     const targetTop = Math.max(0, window.scrollY + el.getBoundingClientRect().top - topOffset);
 
-    programmaticScrollUntilRef.current = Date.now() + 800;
-    setSwitcherVisible(true);
     window.scrollTo({
       top: targetTop,
       behavior: prefersReduced ? 'auto' : 'smooth',
@@ -659,26 +746,56 @@ export const SurahReaderView = memo(function SurahReaderView({
     }));
   };
 
+  const flashStatusBadge = (ayatNomor: number, label: string) => {
+    setStatusBadge({ ayat: ayatNomor, label });
+    window.setTimeout(() => {
+      setStatusBadge((curr) => (curr?.ayat === ayatNomor && curr.label === label ? null : curr));
+    }, 1800);
+  };
+
+  const formatAyatShareText = (currentSurah: SurahDetail, ayat: AyatItem) =>
+    `${ayat.teksArab}\n\n${ayat.teksLatin.trim()}\n\n"${ayat.teksIndonesia.trim()}"\n(QS. ${currentSurah.namaLatin} : ${ayat.nomorAyat})`;
+
   const handleCopyAyat = async (currentSurah: SurahDetail, ayat: AyatItem) => {
-    const formatted = `${ayat.teksArab}\n\n${ayat.teksLatin.trim()}\n\n"${ayat.teksIndonesia.trim()}"\n(QS. ${currentSurah.namaLatin} : ${ayat.nomorAyat})`;
+    const formatted = formatAyatShareText(currentSurah, ayat);
     try {
       await navigator.clipboard.writeText(formatted);
-      setCopiedAyat(ayat.nomorAyat);
-      window.setTimeout(() => {
-        setCopiedAyat((curr) => (curr === ayat.nomorAyat ? null : curr));
-      }, 1800);
+      flashStatusBadge(ayat.nomorAyat, 'Tersalin');
     } catch {
       // Clipboard API unavailable in restricted contexts
+    }
+  };
+
+  const handleShareAyat = async (currentSurah: SurahDetail, ayat: AyatItem) => {
+    const shareText = `${formatAyatShareText(currentSurah, ayat)}\n— AL-Quran Tenda Berbagi Kasih`;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `QS. ${currentSurah.namaLatin} Ayat ${ayat.nomorAyat}`,
+          text: shareText,
+        });
+        flashStatusBadge(ayat.nomorAyat, 'Dibagikan');
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      flashStatusBadge(ayat.nomorAyat, 'Tersalin untuk dibagikan');
+    } catch {
+      // Ignore unavailable clipboard
     }
   };
 
   const syncPanelTopPadding = () => {
     const headerEl = document.querySelector('header');
     const switcherEl = document.querySelector('[data-surah-switcher]');
-    const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
     const barBottom =
-      switcherVisible && switcherEl ? switcherEl.getBoundingClientRect().bottom : headerBottom;
-    const extraPad = window.innerWidth >= 640 ? 32 : 24;
+      switcherEl?.getBoundingClientRect().bottom ??
+      headerEl?.getBoundingClientRect().bottom ??
+      80;
+    const extraPad = window.innerWidth >= 640 ? 12 : 8;
     const padTop = `${barBottom + extraPad}px`;
     if (nextPanelRef.current) nextPanelRef.current.style.paddingTop = padTop;
     if (prevPanelRef.current) prevPanelRef.current.style.paddingTop = padTop;
@@ -777,13 +894,13 @@ export const SurahReaderView = memo(function SurahReaderView({
         setSurah(nextBundle.surah);
         setTafsirTahliliMap(nextBundle.tafsirTahliliMap);
         setTafsirWajizMap(nextBundle.tafsirWajizMap);
+        setMetaMap(nextBundle.metaMap);
         setLoading(false);
         setError(null);
         setShowIntro(false);
         setExpandedTafsir({});
         setAyatTafsirTab({});
         setOpenMenuAyat(null);
-        setSwitcherVisible(true);
         const nRef = nextBundle.surah.suratSelanjutnya;
         const pRef = nextBundle.surah.suratSebelumnya;
         setNextDetail(nRef ? getCachedSurahWithTafsir(nRef.nomor)?.surah ?? null : null);
@@ -970,21 +1087,17 @@ export const SurahReaderView = memo(function SurahReaderView({
 
   return (
     <>
-      {/* Slim Auto-Hiding 5-Slot Seamless Sliding Surah Ribbon (+2 · +1 · Current · -1 · -2) */}
+      {/* Persistent Slim 5-Slot Sliding Surah Ribbon seamlessly fused beneath TopBar */}
       <nav
         aria-label="Navigasi surah"
         data-surah-switcher
-        className={`sticky top-14 sm:top-16 z-20 ios-glass-bar border-b overflow-hidden transition-[transform,opacity] duration-200 ease-out ${
-          switcherVisible
-            ? 'translate-y-0 opacity-100'
-            : '-translate-y-full opacity-0 pointer-events-none'
-        }`}
+        className="sticky top-12 sm:top-[52px] z-20 ios-glass-bar-flat border-b shadow-[0_6px_20px_-14px_rgba(72,50,28,0.28)] dark:shadow-[0_8px_22px_-14px_rgba(0,0,0,0.75)] overflow-hidden"
       >
-        <div className="relative max-w-5xl mx-auto h-9 sm:h-10 overflow-hidden">
+        <div className="relative max-w-5xl mx-auto h-7 sm:h-8 overflow-hidden">
           {/* Center Active Indicator Underline */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-24 sm:w-28 h-[2px] rounded-full bg-[#6B4423] dark:bg-emerald-400 z-10"
+            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-20 sm:w-24 h-[2px] rounded-full bg-[#6B4423] dark:bg-emerald-400 z-10"
           />
 
           <div
@@ -992,11 +1105,11 @@ export const SurahReaderView = memo(function SurahReaderView({
             className="relative left-[-33.3333%] w-[166.6667%] h-full flex items-center"
           >
             {/* Slot 0 (offscreen left): Surah +2 */}
-            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+            <div className="w-1/5 flex justify-center px-1 min-w-0">
               {next2Label ? (
                 <span
                   aria-hidden="true"
-                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
+                  className="max-w-full px-1 py-0.5 text-[10.5px] sm:text-[11px] font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
                 >
                   {next2Label}
                 </span>
@@ -1004,7 +1117,7 @@ export const SurahReaderView = memo(function SurahReaderView({
             </div>
 
             {/* Slot 1 (visible left): Surah Setelahnya (+1) */}
-            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+            <div className="w-1/5 flex justify-center px-1 min-w-0">
               {surah.suratSelanjutnya ? (
                 <button
                   type="button"
@@ -1015,7 +1128,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                       surah.suratSelanjutnya ? surah.suratSelanjutnya.nomor : 1
                     )
                   }
-                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
+                  className="max-w-full px-1 py-0.5 text-[10.5px] sm:text-[11px] font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
                 >
                   {surah.suratSelanjutnya.nomor}. {surah.suratSelanjutnya.namaLatin}
                 </button>
@@ -1023,14 +1136,14 @@ export const SurahReaderView = memo(function SurahReaderView({
             </div>
 
             {/* Slot 2 (visible center): Surah Aktif */}
-            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
-              <span className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-semibold text-[#6B4423] dark:text-emerald-300 truncate tabular-nums">
+            <div className="w-1/5 flex justify-center px-1 min-w-0">
+              <span className="max-w-full px-1 py-0.5 text-[10.5px] sm:text-[11px] font-semibold text-[#6B4423] dark:text-emerald-300 truncate tabular-nums">
                 {surah.nomor}. {surah.namaLatin}
               </span>
             </div>
 
             {/* Slot 3 (visible right): Surah Sebelumnya (-1) */}
-            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+            <div className="w-1/5 flex justify-center px-1 min-w-0">
               {surah.suratSebelumnya ? (
                 <button
                   type="button"
@@ -1041,7 +1154,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                       surah.suratSebelumnya ? surah.suratSebelumnya.nomor : 1
                     )
                   }
-                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
+                  className="max-w-full px-1 py-0.5 text-[10.5px] sm:text-[11px] font-medium text-[#6B6257] dark:text-[#9C968B] hover:text-[#1C1917] dark:hover:text-[#EFECE6] transition-colors truncate tabular-nums"
                 >
                   {surah.suratSebelumnya.nomor}. {surah.suratSebelumnya.namaLatin}
                 </button>
@@ -1049,11 +1162,11 @@ export const SurahReaderView = memo(function SurahReaderView({
             </div>
 
             {/* Slot 4 (offscreen right): Surah -2 */}
-            <div className="w-1/5 flex justify-center px-1.5 min-w-0">
+            <div className="w-1/5 flex justify-center px-1 min-w-0">
               {prev2Label ? (
                 <span
                   aria-hidden="true"
-                  className="max-w-full px-1.5 py-1 text-[11px] sm:text-xs font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
+                  className="max-w-full px-1 py-0.5 text-[10.5px] sm:text-[11px] font-medium text-[#6B6257] dark:text-[#9C968B] truncate tabular-nums select-none"
                 >
                   {prev2Label}
                 </span>
@@ -1108,24 +1221,24 @@ export const SurahReaderView = memo(function SurahReaderView({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-20 space-y-5"
+        className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-3 pb-16 space-y-2.5"
       >
 
-      {/* Surah Masthead (flat, no glass) */}
-      <section className="px-2 pt-3 pb-1 sm:pt-5 sm:pb-2 text-center">
+      {/* Compact Surah Masthead (flat, no extra gap above calligraphy) */}
+      <section className="px-2 pt-0.5 pb-0.5 sm:pt-1 sm:pb-1 text-center">
         <p
           aria-label={surah.nama}
           dir="ltr"
-          className="font-surah-name text-[52px] sm:text-[64px] text-[#6B4423] dark:text-emerald-300 leading-[1.2] select-none"
+          className="font-surah-name text-[46px] sm:text-[56px] text-[#6B4423] dark:text-emerald-300 leading-[1.14] pt-0.5 select-none"
         >
           {String(surah.nomor).padStart(3, '0')}
         </p>
 
-        <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance">
+        <h1 className="mt-0 text-lg sm:text-xl font-bold text-[#1C1917] dark:text-[#F5F2EB] tracking-tight text-balance leading-tight">
           {surah.namaLatin}
         </h1>
 
-        <div className="mt-1.5 min-h-6 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+        <div className="mt-0.5 min-h-5 text-[11px] sm:text-xs text-[#6B6257] dark:text-[#9C968B] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-0.5 tabular-nums">
           <span className="font-medium text-[#4A443C] dark:text-[#C8C2B8]">{surah.arti}</span>
           <span aria-hidden="true">·</span>
           <span>{surah.tempatTurun}</span>
@@ -1139,7 +1252,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                 onClick={() => setShowIntro((prev) => !prev)}
                 aria-expanded={showIntro}
                 aria-label="Mukadimah dan keterangan surah"
-                className={`inline-flex items-center justify-center w-6 h-6 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423] dark:focus-visible:ring-emerald-400 ${
+                className={`inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423] dark:focus-visible:ring-emerald-400 ${
                   showIntro
                     ? 'text-[#6B4423] dark:text-emerald-300 bg-black/5 dark:bg-white/10'
                     : 'text-[#787066] dark:text-[#9C968B] hover:text-[#6B4423] dark:hover:text-emerald-300 hover:bg-black/5 dark:hover:bg-white/10'
@@ -1159,8 +1272,8 @@ export const SurahReaderView = memo(function SurahReaderView({
 
         {/* Expandable Mukadimah Surah Dropdown */}
         {introParagraphs.length > 0 && showIntro && (
-          <div className="mt-5 text-left rounded-xl bg-[#E7DFCF]/55 dark:bg-white/[0.04] border border-[#D6CEBE]/70 dark:border-white/10 px-4 py-4 sm:px-6 sm:py-5 max-w-prose mx-auto space-y-4">
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#D6CEBE]/60 dark:border-white/10">
+          <div className="mt-3 text-left rounded-xl bg-[#E7DFCF]/55 dark:bg-white/[0.04] border border-[#D6CEBE]/70 dark:border-white/10 px-4 py-3 sm:px-5 sm:py-4 max-w-prose mx-auto space-y-3">
+            <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#D6CEBE]/60 dark:border-white/10">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1C1917] dark:text-[#EFECE6]">
                 <AlertCircle className="w-3.5 h-3.5 text-[#6B4423] dark:text-emerald-300 shrink-0" />
                 Mukadimah &amp; Keterangan Surah
@@ -1175,7 +1288,7 @@ export const SurahReaderView = memo(function SurahReaderView({
               </button>
             </div>
 
-            <div className="font-reading space-y-4 text-[15.5px] sm:text-[16px] text-[#292524] dark:text-[#DDD8CE] leading-[1.82]">
+            <div className="font-reading space-y-3 text-[15px] sm:text-[15.5px] text-[#292524] dark:text-[#DDD8CE] leading-[1.75]">
               {introParagraphs.map((para, idx) => (
                 <p key={idx}>{para}</p>
               ))}
@@ -1186,21 +1299,21 @@ export const SurahReaderView = memo(function SurahReaderView({
 
       {/* Basmalah banner for all surahs except Al-Fatihah (1) and At-Taubah (9) */}
       {surah.nomor !== 1 && surah.nomor !== 9 && (
-        <div className="no-select-ayat px-4 pt-2 pb-5 sm:pt-3 sm:pb-6 text-center space-y-2">
+        <div className="no-select-ayat px-4 pt-1 pb-2 sm:pb-2.5 text-center space-y-1">
           <p
             lang="ar"
             dir="rtl"
-            className="font-arabic text-3xl sm:text-4xl text-[#1C1917] dark:text-[#EFECE6] leading-loose"
+            className="font-arabic text-2xl sm:text-3xl text-[#1C1917] dark:text-[#EFECE6] leading-[2.15] pt-0.5"
           >
             بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
           </p>
           {prefs.showLatin && (
-            <p className="font-reading text-[13px] italic text-[#6B4423] dark:text-emerald-300">
+            <p className="font-reading text-[12.5px] italic text-[#6B4423] dark:text-emerald-300">
               Bismillāhir-raḥmānir-raḥīm(i).
             </p>
           )}
           {prefs.showTranslation && (
-            <p className="font-reading text-[13px] text-[#6B6257] dark:text-[#9C968B]">
+            <p className="font-reading text-[12.5px] text-[#6B6257] dark:text-[#9C968B]">
               Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.
             </p>
           )}
@@ -1234,13 +1347,13 @@ export const SurahReaderView = memo(function SurahReaderView({
               ref={(el) => {
                 ayatRefs.current[ayat.nomorAyat] = el;
               }}
-              className={`py-5 sm:py-6 transition-colors duration-200 scroll-mt-32 scroll-mb-28 ${
+              className={`pt-3 pb-2.5 sm:pt-3.5 sm:pb-3 transition-colors duration-200 scroll-mt-24 scroll-mb-24 ${
                 isThisAyatActive
-                  ? 'bg-[#6B4423]/[0.055] dark:bg-emerald-400/[0.06] -mx-2 px-3 sm:-mx-3 sm:px-6'
+                  ? 'bg-[#6B4423]/[0.055] dark:bg-emerald-400/[0.06] -mx-2 px-3 sm:-mx-3 sm:px-5'
                   : 'px-1 sm:px-3'
               }`}
             >
-              {/* Verse content (non-selectable; tap verse or 3-dot button to open bottom sheet menu) */}
+              {/* Verse content (tap verse or ornamental number badge to open bottom sheet menu) */}
               <div
                 className="no-select-ayat cursor-pointer"
                 onPointerDown={(e) => {
@@ -1261,18 +1374,18 @@ export const SurahReaderView = memo(function SurahReaderView({
                   setOpenMenuAyat(ayat.nomorAyat);
                 }}
               >
-                {/* Compact Verse Row: Three-Dot Menu (left) + Arabic Text (right) */}
-                <div className="flex items-start justify-between gap-2 sm:gap-4">
-                  <div className="relative -ml-2 mt-1 shrink-0" data-ayat-menu>
+                {/* Compact Verse Row: Ornamental Latin Number (left) + Arabic Text (right) */}
+                <div className="flex items-start justify-between gap-2.5 sm:gap-3.5">
+                  <div className="relative mt-2.5 sm:mt-3 shrink-0" data-ayat-menu>
                     <button
                       type="button"
                       onClick={() => setOpenMenuAyat(ayat.nomorAyat)}
-                      aria-label={`Menu ayat ${ayat.nomorAyat}`}
+                      aria-label={`Ayat ${ayat.nomorAyat}, buka menu ayat`}
                       aria-haspopup="dialog"
                       aria-expanded={openMenuAyat === ayat.nomorAyat}
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#575047] dark:text-[#A8A298] hover:text-[#1C1917] dark:hover:text-[#EFECE6] hover:bg-black/5 dark:hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423]"
+                      className="inline-flex items-center justify-center rounded-full transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6B4423] dark:focus-visible:ring-emerald-400"
                     >
-                      <MoreVertical className="w-4 h-4" />
+                      <VerseNumberBadge nomor={ayat.nomorAyat} />
                     </button>
                   </div>
 
@@ -1281,7 +1394,7 @@ export const SurahReaderView = memo(function SurahReaderView({
                     lang="ar"
                     dir="rtl"
                     style={{ fontSize: `${prefs.arabicFontSize}px` }}
-                    className="flex-1 min-w-0 font-arabic text-right text-[#1C1917] dark:text-[#F5F2EB] leading-[2.25]"
+                    className="flex-1 min-w-0 font-arabic text-right text-[#1C1917] dark:text-[#F5F2EB] leading-[2.35] pt-1 pb-0.5"
                   >
                     <TajwidText text={ayat.teksArab} enabled={prefs.enableTajwid} />{' '}
                     <span
@@ -1293,12 +1406,15 @@ export const SurahReaderView = memo(function SurahReaderView({
                   </p>
                 </div>
 
-                {(isBookmarked || isThisAyatPlaying || isLastRead || copiedAyat === ayat.nomorAyat) && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] leading-tight">
+                {(isBookmarked ||
+                  isThisAyatPlaying ||
+                  isLastRead ||
+                  statusBadge?.ayat === ayat.nomorAyat) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[11px] leading-tight">
                     {isBookmarked && (
                       <span className="inline-flex items-center gap-1 font-medium text-[#855E2A] dark:text-amber-400">
                         <Bookmark className="w-3 h-3 fill-current" />
-                        Ditandai
+                        Tersimpan
                       </span>
                     )}
                     {isThisAyatPlaying && (
@@ -1307,14 +1423,15 @@ export const SurahReaderView = memo(function SurahReaderView({
                       </span>
                     )}
                     {isLastRead && (
-                      <span className="font-medium text-[#855E2A] dark:text-amber-400">
+                      <span className="inline-flex items-center gap-1 font-medium text-[#6B4423] dark:text-emerald-300">
+                        <Flag className="w-3 h-3 fill-current" />
                         Terakhir Dibaca
                       </span>
                     )}
-                    {copiedAyat === ayat.nomorAyat && (
+                    {statusBadge?.ayat === ayat.nomorAyat && (
                       <span className="inline-flex items-center gap-1 font-medium text-[#6B4423] dark:text-emerald-400">
                         <Check className="w-3 h-3" />
-                        Tersalin
+                        {statusBadge.label}
                       </span>
                     )}
                   </div>
@@ -1322,7 +1439,7 @@ export const SurahReaderView = memo(function SurahReaderView({
 
                 {/* Layer 2: Transliterasi Latin */}
                 {prefs.showLatin && (
-                  <p className="font-reading mt-3 sm:mt-4 mb-2 max-w-3xl text-[15px] sm:text-[16px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.72]">
+                  <p className="font-reading mt-0.5 mb-0.5 max-w-3xl text-[14.5px] sm:text-[15.5px] italic text-[#6B4423] dark:text-emerald-300/95 leading-[1.52]">
                     {ayat.teksLatin.trim()}
                   </p>
                 )}
@@ -1330,8 +1447,8 @@ export const SurahReaderView = memo(function SurahReaderView({
                 {/* Layer 3: Terjemahan Bahasa Indonesia */}
                 {prefs.showTranslation && (
                   <p
-                    className={`font-reading max-w-3xl text-[16px] sm:text-[17px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.75] ${
-                      prefs.showLatin ? '' : 'mt-3 sm:mt-4'
+                    className={`font-reading max-w-3xl text-[15px] sm:text-[16px] text-[#1C1917] dark:text-[#E2DED5] leading-[1.56] ${
+                      prefs.showLatin ? '' : 'mt-0.5'
                     }`}
                   >
                     {ayat.teksIndonesia.trim()}
@@ -1495,7 +1612,10 @@ export const SurahReaderView = memo(function SurahReaderView({
                 onClick={() => {
                   if (sheetDidDragRef.current) return;
                   onToggleBookmark(surah, activeMenuAyat);
-                  onSetLastRead(surah, activeMenuAyat.nomorAyat);
+                  flashStatusBadge(
+                    activeMenuAyat.nomorAyat,
+                    isActiveMenuBookmarked ? 'Dihapus dari tersimpan' : 'Disimpan'
+                  );
                   dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
@@ -1505,7 +1625,21 @@ export const SurahReaderView = memo(function SurahReaderView({
                     isActiveMenuBookmarked ? 'fill-current' : ''
                   }`}
                 />
-                <span>{isActiveMenuBookmarked ? 'Hapus Penanda' : 'Tandai Ayat'}</span>
+                <span>{isActiveMenuBookmarked ? 'Hapus dari Tersimpan' : 'Simpan Ayat'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (sheetDidDragRef.current) return;
+                  onSetLastRead(surah, activeMenuAyat.nomorAyat);
+                  flashStatusBadge(activeMenuAyat.nomorAyat, 'Ditandai terakhir dibaca');
+                  dismissBottomSheetSmooth();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+              >
+                <Flag className="w-4 h-4 text-[#6B4423] dark:text-emerald-300 shrink-0" />
+                <span>Tandai Terakhir Dibaca</span>
               </button>
 
               {prefs.enableTafsir && (
@@ -1527,13 +1661,26 @@ export const SurahReaderView = memo(function SurahReaderView({
                 type="button"
                 onClick={() => {
                   if (sheetDidDragRef.current) return;
-                  handleCopyAyat(surah, activeMenuAyat);
+                  void handleCopyAyat(surah, activeMenuAyat);
                   dismissBottomSheetSmooth();
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
               >
                 <Copy className="w-4 h-4 text-[#575047] dark:text-[#A8A298] shrink-0" />
                 <span>Salin Ayat</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (sheetDidDragRef.current) return;
+                  void handleShareAyat(surah, activeMenuAyat);
+                  dismissBottomSheetSmooth();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[40px] sm:min-h-[42px] text-left text-[13.5px] sm:text-sm font-medium text-[#1C1917] dark:text-[#F5F2EB] hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition-colors active:scale-[0.99]"
+              >
+                <Share2 className="w-4 h-4 text-[#575047] dark:text-[#A8A298] shrink-0" />
+                <span>Bagikan Ayat</span>
               </button>
             </div>
           </div>

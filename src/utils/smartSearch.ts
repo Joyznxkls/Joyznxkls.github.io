@@ -118,7 +118,7 @@ const POPULAR_ALIASES: AliasEntry[] = [
   },
   {
     surahNomor: 36,
-    keywords: ['yaasin', 'ya sin', 'jantung alquran', 'qolbul quran', 'malam jumat', 'tahlilan'],
+    keywords: ['yaasin', 'ya sin', 'yaseen', 'jantung alquran', 'qolbul quran', 'malam jumat', 'tahlilan'],
     label: 'Yasin · Jantung Al-Qur’an',
   },
   {
@@ -233,6 +233,16 @@ export function normalizePlain(input: string): string {
     .replace(/['‘’`"]/g, '')
     .replace(/[-_./:,;!?()]/g, ' ')
     .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeArabicPlain(input: string): string {
+  return input
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, '')
     .trim();
 }
 
@@ -387,14 +397,27 @@ export function runSmartSurahSearch(surahs: SurahSummary[], rawQuery: string): S
     const descClean = stripHtmlTags(surah.deskripsi);
     const plainDesc = normalizePlain(descClean);
 
-    // 1. Exact surah number match
-    if (/^\d{1,3}$/.test(plainTarget) && String(surah.nomor) === plainTarget) {
-      bestScore = Math.max(bestScore, 120);
-      if (validAyat) targetAyat = validAyat;
+    // 1. Smart surah number match (supports "2", "002", "2:255", and prefix browsing like "1" -> 1, 10..19)
+    const numericTarget = /^\d{1,3}$/.test(plainTarget) ? Number.parseInt(plainTarget, 10) : NaN;
+    if (!Number.isNaN(numericTarget)) {
+      if (surah.nomor === numericTarget) {
+        bestScore = Math.max(bestScore, 120);
+        if (validAyat) targetAyat = validAyat;
+      } else if (
+        parsedAyat === undefined &&
+        numericTarget >= 1 &&
+        String(surah.nomor).startsWith(String(numericTarget))
+      ) {
+        bestScore = Math.max(bestScore, 84);
+      }
     }
 
-    // 2. Arabic script match
-    if (surah.nama.includes(trimmed)) {
+    // 2. Arabic script match (diacritic & hamza insensitive)
+    const arabicQuery = normalizeArabicPlain(trimmed);
+    if (
+      surah.nama.includes(trimmed) ||
+      (arabicQuery.length >= 2 && normalizeArabicPlain(surah.nama).includes(arabicQuery))
+    ) {
       bestScore = Math.max(bestScore, 115);
     }
 

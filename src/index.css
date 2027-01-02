@@ -307,6 +307,129 @@ input[type="range"] {
   will-change: opacity;
 }
 
+@keyframes settingsDrawerSlideIn {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.settings-drawer-enter {
+  animation: settingsDrawerSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crisp opaque surfaces inside Settings drawer (avoids nested backdrop-filter & transform text blur) */
+.settings-drawer-surface {
+  background-color: #F1EAE0;
+}
+
+.dark .settings-drawer-surface {
+  background-color: #0E1310;
+}
+
+.settings-header-surface {
+  background-color: #F7F1E7;
+  border-color: rgba(190, 175, 150, 0.52);
+}
+
+.dark .settings-header-surface {
+  background-color: #131916;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.settings-card {
+  background-color: #FCF9F3;
+  border: 1px solid rgba(206, 193, 171, 0.68);
+  box-shadow: 0 2px 10px -6px rgba(72, 50, 28, 0.12);
+}
+
+.dark .settings-card {
+  background-color: #161D19;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.45);
+}
+
+.settings-card-interactive {
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .settings-card-interactive:hover {
+    background-color: #FFFFFF;
+    border-color: rgba(107, 68, 35, 0.4);
+  }
+
+  .dark .settings-card-interactive:hover {
+    background-color: #1C2520;
+    border-color: rgba(52, 211, 153, 0.35);
+  }
+}
+
+.settings-inset {
+  background-color: #ECE3D4;
+  border: 1px solid rgba(186, 170, 144, 0.5);
+}
+
+.dark .settings-inset {
+  background-color: #0D1210;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.settings-drawer-text {
+  text-shadow: none;
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: auto;
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.modal-pop-enter {
+  animation: modalPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ios-glass-bar-flat {
+  background-color: rgba(250, 245, 236, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(246, 239, 227, 0.14) 100%
+  );
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-color: rgba(190, 175, 150, 0.48);
+}
+
+.dark .ios-glass-bar-flat {
+  background-color: rgba(15, 21, 18, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.015) 100%
+  );
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 767px) {
+  .ios-glass-bar-flat,
+  .dark .ios-glass-bar-flat {
+    -webkit-backdrop-filter: blur(14px) saturate(155%);
+    backdrop-filter: blur(14px) saturate(155%);
+  }
+}
+
 .cv-card {
   contain: layout style;
 }

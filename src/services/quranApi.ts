@@ -5,16 +5,23 @@ const WAJIZ_API_PRIMARY = 'https://api.quran.gading.dev/surah';
 const WAJIZ_API_FALLBACK = 'https://quran-api-id.vercel.app/surah';
 const SURAH_LIST_STORAGE_KEY = 'tbk_surah_list_cache_v1';
 
+export interface VerseMeta {
+  juz: number;
+  page: number;
+}
+
 export interface SurahBundle {
   surah: SurahDetail;
   tafsirTahliliMap: Record<number, string>;
   tafsirWajizMap: Record<number, string>;
+  metaMap: Record<number, VerseMeta>;
 }
 
 let surahListCache: SurahSummary[] | null = null;
 const surahDetailCache = new Map<number, SurahDetail>();
 const surahTahliliCache = new Map<number, Record<number, string>>();
 const surahWajizCache = new Map<number, Record<number, string>>();
+const surahMetaCache = new Map<number, Record<number, VerseMeta>>();
 const inFlightBundles = new Map<number, Promise<SurahBundle>>();
 
 interface ApiEnvelope<T> {
@@ -28,6 +35,10 @@ interface GadingSurahResponse {
   data?: {
     verses?: Array<{
       number?: { inSurah?: number };
+      meta?: {
+        juz?: number;
+        page?: number;
+      };
       tafsir?: {
         id?: {
           short?: string;
@@ -82,12 +93,22 @@ async function fetchWajizMap(nomor: number): Promise<Record<number, string>> {
       if (!Array.isArray(verses)) continue;
 
       const map: Record<number, string> = {};
+      const metaMap: Record<number, VerseMeta> = {};
       for (const v of verses) {
         const num = v.number?.inSurah;
+        if (typeof num !== 'number') continue;
         const wajizText = v.tafsir?.id?.short?.trim();
-        if (typeof num === 'number' && wajizText) {
+        if (wajizText) {
           map[num] = wajizText;
         }
+        const juz = v.meta?.juz;
+        const page = v.meta?.page;
+        if (typeof juz === 'number' && typeof page === 'number') {
+          metaMap[num] = { juz, page };
+        }
+      }
+      if (Object.keys(metaMap).length > 0) {
+        surahMetaCache.set(nomor, metaMap);
       }
       if (Object.keys(map).length > 0) {
         surahWajizCache.set(nomor, map);
@@ -127,7 +148,12 @@ export function getCachedSurahWithTafsir(nomor: number): SurahBundle | null {
   const tafsirTahliliMap = surahTahliliCache.get(nomor);
   const tafsirWajizMap = surahWajizCache.get(nomor);
   if (surah && tafsirTahliliMap && tafsirWajizMap) {
-    return { surah, tafsirTahliliMap, tafsirWajizMap };
+    return {
+      surah,
+      tafsirTahliliMap,
+      tafsirWajizMap,
+      metaMap: surahMetaCache.get(nomor) ?? {},
+    };
   }
   return null;
 }
@@ -169,7 +195,12 @@ export async function fetchSurahWithTafsir(nomor: number): Promise<SurahBundle> 
     }
 
     surahDetailCache.set(nomor, surah);
-    return { surah, tafsirTahliliMap, tafsirWajizMap };
+    return {
+      surah,
+      tafsirTahliliMap,
+      tafsirWajizMap,
+      metaMap: surahMetaCache.get(nomor) ?? {},
+    };
   })();
 
   inFlightBundles.set(nomor, request);
